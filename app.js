@@ -205,12 +205,12 @@ function derivedRules() {
 /* ══════════════ ค่าตอบแทน (ใช้ร่วมกันทั้งหน้าจอและ Excel) ══════════════ */
 function payOf(n) {
   const r = row(n), head = isHead(n);
-  const res = { work: 0, mainCnt: 0, mainPay: 0, otCnt: 0, otPay: 0, leaveCnt: 0, leavePay: 0, byShift: {}, byLeave: {} };
+  const res = { work: 0, mainCnt: 0, paidCnt: 0, mainPay: 0, otCnt: 0, otPay: 0, leaveCnt: 0, leavePay: 0, byShift: {}, byLeave: {} };
   DB.shifts.forEach(s => res.byShift[s.c] = { main: 0, ot: 0 });
   DB.leaves.forEach(l => res.byLeave[l.c] = 0);
   r.r1.forEach(c => {
     const s = shiftOf(c), l = leaveOf(c);
-    if (s) { res.work++; res.mainCnt++; res.mainPay += +s.norm || 0; res.byShift[c].main++; }
+    if (s) { res.work++; res.mainCnt++; res.byShift[c].main++; if ((+s.norm || 0) > 0) { res.paidCnt++; res.mainPay += +s.norm; } }
     else if (l) { res.work++; res.leaveCnt++; res.leavePay += +l.pay || 0; res.byLeave[c]++; }
   });
   if (!head) r.r0.forEach(c => {
@@ -231,6 +231,9 @@ function seniorCount(d, c) {
   return n;
 }
 
+/* เวรที่มีค่าเวร (เช่น บ/ด) — ใช้เป็นหัวคอลัมน์ */
+const paidLabel = () => { const c = DB.shifts.filter(s => (+s.norm || 0) > 0).map(s => s.c); return c.length ? c.join('/') + ' ครั้ง' : 'เวรมีค่าเวร'; };
+
 /* ══════════════ วาดหน้าจอ ══════════════ */
 function render() {
   const D = DAYS();
@@ -248,7 +251,7 @@ function render() {
     const hol = isHol(d), spec = M().holidays.includes(d);
     h += `<th class="dayh ${hol ? 'hol' : ''} ${spec ? 'spec' : ''}" onclick="toggleHoliday(${d})" title="คลิกเพื่อสลับ วันทำการ/วันหยุด">${d}<span class="wd">${WD[wd]}</span></th>`;
   }
-  h += `<th>วันทำการ</th><th>เวรปกติ</th><th>ค่าเวร</th><th>OT ครั้ง</th><th>ค่า OT</th><th>รวมได้รับ</th></tr></thead>`;
+  h += `<th>วันทำการ</th><th title="จำนวนเวรที่มีค่าเวร (อัตรามากกว่า 0)">${esc(paidLabel())}</th><th>ค่าเวร</th><th>OT ครั้ง</th><th>ค่า OT</th><th>รวมได้รับ</th></tr></thead>`;
 
   let b = '<tbody>';
   DB.nurses.forEach((n, i) => {
@@ -261,7 +264,7 @@ function render() {
     }
     const wcol = t.work === tg ? 'var(--lime)' : 'var(--red)';
     b += `<td rowspan="2" style="color:${wcol};font-weight:800" title="เป้า ${tg} วัน">${t.work}${t.work !== tg ? `<br><span style="font-size:9px">เป้า ${tg}</span>` : ''}</td>`;
-    b += `<td rowspan="2">${t.mainCnt || '–'}</td><td rowspan="2" class="money">${baht(t.mainPay)}</td>`;
+    b += `<td rowspan="2">${t.paidCnt || '–'}</td><td rowspan="2" class="money">${baht(t.mainPay)}</td>`;
     b += `<td rowspan="2">${head ? 'N/A' : (t.otCnt || '–')}</td><td rowspan="2" class="money">${head ? '–' : baht(t.otPay)}</td>`;
     b += `<td rowspan="2" class="money" style="color:var(--lime);text-shadow:0 0 8px rgba(163,230,53,.6)">${baht(t.total)}</td></tr><tr>`;
     for (let d = 0; d < D; d++) b += cellHTML(n, 1, d, r.r1[d]);
@@ -691,7 +694,7 @@ function exportExcel() {
   /* ชีต 1: ตารางเวร */
   const shiftCols = DB.shifts.map(s => `${s.c} ปกติ`);
   const otCols = DB.shifts.map(s => `${s.c} OT`);
-  const head1 = ['#', 'ชื่อ-สกุล', 'ระดับ', 'แถว', ...days, 'วันทำการ', 'เป้า', ...shiftCols, 'วันลา', 'ค่าเวร (บาท)', ...otCols, 'OT ครั้ง', 'ค่า OT (บาท)', 'ค่าการลา (บาท)', 'รวมได้รับ (บาท)'];
+  const head1 = ['#', 'ชื่อ-สกุล', 'ระดับ', 'แถว', ...days, 'วันทำการ', 'เป้า', ...shiftCols, 'วันลา', paidLabel(), 'ค่าเวร (บาท)', ...otCols, 'OT ครั้ง', 'ค่า OT (บาท)', 'ค่าการลา (บาท)', 'รวมได้รับ (บาท)'];
   const head2 = ['', '', '', '', ...days.map(d => WD[new Date(DB.cur.y, DB.cur.m, d).getDay()] + (isHol(d) ? ' (หยุด)' : '')), ...Array(head1.length - 4 - D).fill('')];
   const aoa = [[title], [`วันทำการเดือนนี้ ${workDaysInMonth()} วัน · เป้าวันทำการ ${monthTarget()} วัน/คน · แถว OT = ล่วงเวลา, แถวหลัก = เวรทำการ`], head1, head2];
   const merges = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 10 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 14 } }];
@@ -699,7 +702,7 @@ function exportExcel() {
     const r = row(n), p = payOf(n), head = isHead(n);
     const rOT = [i + 1, n.name, n.pos, 'OT', ...r.r0.map(v => head ? '' : (v === '0' ? '' : v))];
     const rMain = ['', '', '', 'หลัก', ...r.r1.map(v => v === '0' ? '' : v)];
-    rOT.push(p.work, nurseTarget(n), ...DB.shifts.map(s => p.byShift[s.c].main), p.leaveCnt, p.mainPay,
+    rOT.push(p.work, nurseTarget(n), ...DB.shifts.map(s => p.byShift[s.c].main), p.leaveCnt, p.paidCnt, p.mainPay,
              ...DB.shifts.map(s => head ? 0 : p.byShift[s.c].ot), head ? 0 : p.otCnt, head ? 0 : p.otPay, p.leavePay, p.total);
     const rr = aoa.length;
     aoa.push(rOT, rMain);
