@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ตัวอย่างหน้าจัดเวร + ตั้งค่า (Mockup)</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#05060F;--panel:rgba(14,18,40,.78);--line:rgba(34,211,238,.22);--cyan:#22D3EE;--mag:#E879F9;--lime:#A3E635;--amber:#FBBF24;--red:#FB7185;--txt:#E6F1FF;--dim:#7C8DB5}
+body{font-family:'Sarabun',system-ui,sans-serif;background:var(--bg);color:var(--txt);font-size:13px;min-height:100vh;
+  background-image:radial-gradient(900px 500px at 10% -10%,rgba(232,121,249,.14),transparent 60%),radial-gradient(800px 500px at 110% 0%,rgba(34,211,238,.14),transparent 60%);background-attachment:fixed}
+header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line);background:rgba(8,11,28,.9);box-shadow:0 0 26px rgba(34,211,238,.12);position:sticky;top:0;z-index:20}
+.logo{font-weight:800;font-size:16px;color:#fff;text-shadow:0 0 12px rgba(34,211,238,.8);margin-right:6px}
+.logo small{display:block;color:var(--dim);font-size:10px;font-weight:500;text-shadow:none}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:10px;border:1px solid var(--line);background:rgba(5,8,22,.7);color:var(--txt);cursor:pointer;font:inherit;font-size:12px;transition:.2s}
+.pill:hover{border-color:var(--cyan);box-shadow:0 0 14px rgba(34,211,238,.35)}
+.btn{padding:8px 14px;border-radius:10px;border:1px solid rgba(34,211,238,.55);background:linear-gradient(135deg,rgba(34,211,238,.22),rgba(232,121,249,.22));color:#fff;font:inherit;font-weight:700;font-size:12px;cursor:pointer;box-shadow:0 0 14px rgba(34,211,238,.28)}
+.btn:hover{box-shadow:0 0 24px rgba(34,211,238,.6)}
+.btn.gold{border-color:rgba(251,191,36,.7);background:linear-gradient(135deg,rgba(251,191,36,.3),rgba(245,158,11,.2));box-shadow:0 0 16px rgba(251,191,36,.35)}
+.btn.green{border-color:rgba(163,230,53,.7);background:linear-gradient(135deg,rgba(163,230,53,.25),rgba(34,197,94,.15));box-shadow:0 0 16px rgba(163,230,53,.3)}
+.btn.ghost{background:transparent;box-shadow:none;color:var(--dim)}
+.btn.ghost:hover{color:#fff;border-color:var(--mag);box-shadow:0 0 14px rgba(232,121,249,.4)}
+.nav-month{font-weight:800;color:#fff;text-shadow:0 0 10px rgba(232,121,249,.7);padding:0 8px}
+select,input{background:rgba(5,8,22,.85);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit;font-size:12px;outline:none}
+input:focus,select:focus{border-color:var(--cyan);box-shadow:0 0 12px rgba(34,211,238,.35)}
+input[type=number]{width:72px}
+.stats{display:flex;gap:8px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line)}
+.stat{padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--panel);font-size:12px;box-shadow:0 0 12px rgba(34,211,238,.08)}
+.stat b{font-size:14px;margin-left:4px}
+.s-cyan{color:var(--cyan);border-color:rgba(34,211,238,.5)}.s-amber{color:var(--amber);border-color:rgba(251,191,36,.5)}.s-mag{color:var(--mag);border-color:rgba(232,121,249,.5)}.s-lime{color:var(--lime);border-color:rgba(163,230,53,.5)}.s-red{color:var(--red);border-color:rgba(251,113,133,.6);box-shadow:0 0 14px rgba(251,113,133,.35)}
+.wrap{padding:12px 16px 90px;overflow:auto;max-height:calc(100vh - 150px)}
+table{border-collapse:separate;border-spacing:0;font-size:11px;min-width:1400px;width:100%}
+th,td{border-right:1px solid rgba(34,211,238,.1);border-bottom:1px solid rgba(34,211,238,.1);text-align:center;padding:2px 3px;white-space:nowrap}
+thead th{position:sticky;top:0;background:#0B1030;z-index:5;color:var(--cyan);font-weight:700;padding:6px 3px}
+thead th .wd{display:block;font-size:9px;color:var(--dim);font-weight:500}
+thead th.we{color:var(--red)}
+.sticky1{position:sticky;left:0;background:#0A0E26;z-index:3}
+.sticky2{position:sticky;left:30px;background:#0A0E26;z-index:3;text-align:left;min-width:170px}
+.sticky3{position:sticky;left:200px;background:#0A0E26;z-index:3;min-width:60px;border-right:2px solid rgba(34,211,238,.35)}
+.nurse td{background:rgba(10,14,38,.6)}
+.cell{width:30px;height:20px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:11px;cursor:pointer;transition:.15s;border:1px solid transparent}
+.cell:hover{transform:scale(1.18);box-shadow:0 0 10px currentColor}
+.z{color:#334155;font-weight:700}
+.lock{background:repeating-linear-gradient(45deg,rgba(251,191,36,.08) 0 4px,rgba(251,191,36,.02) 4px 8px);color:var(--amber);cursor:not-allowed;opacity:.8;font-size:10px}
+.money{font-weight:700;text-align:right!important;padding-right:6px!important}
+.tot-ok{color:var(--lime)}.tot-short{color:var(--red);font-weight:800;box-shadow:inset 0 0 0 1px rgba(251,113,133,.6);border-radius:4px}.tot-over{color:var(--cyan)}
+.head{color:var(--amber);font-size:10px;font-weight:800;border:1px solid rgba(251,191,36,.5);border-radius:4px;padding:0 3px}
+footer.legend{position:fixed;bottom:0;left:0;right:0;padding:8px 16px;background:rgba(8,11,28,.95);border-top:1px solid var(--line);display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--dim);align-items:center;z-index:15}
+footer.legend span.dot{width:10px;height:10px;border-radius:3px;display:inline-block;margin-right:4px;vertical-align:middle;box-shadow:0 0 8px currentColor}
+/* drawer */
+.scrim{position:fixed;inset:0;background:rgba(2,3,10,.6);opacity:0;pointer-events:none;transition:.25s;z-index:40}
+.scrim.on{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;right:-480px;width:460px;max-width:100%;height:100vh;background:rgba(10,13,32,.96);border-left:1px solid var(--line);box-shadow:-20px 0 60px rgba(34,211,238,.15);transition:right .3s cubic-bezier(.2,.8,.2,1);z-index:50;display:flex;flex-direction:column}
+.drawer.on{right:0}
+.dh{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+.dh h3{font-size:15px;color:#fff;text-shadow:0 0 10px rgba(232,121,249,.7)}
+.db{padding:14px 18px;overflow:auto;flex:1}
+.sec{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px;background:rgba(5,8,22,.5)}
+.sec h4{font-size:13px;color:var(--cyan);margin-bottom:8px;text-shadow:0 0 8px rgba(34,211,238,.6)}
+.sec table{min-width:0;font-size:12px}
+.sec td,.sec th{padding:5px 4px;border:none;border-bottom:1px solid rgba(34,211,238,.08)}
+.sec input[type=text]{width:100%}
+.sec input[type=number]{width:64px}
+.row{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+.row label{min-width:110px;color:var(--dim)}
+.tog{display:flex;align-items:center;gap:8px;cursor:pointer}
+.tog input{appearance:none;width:36px;height:20px;border-radius:999px;background:rgba(124,141,181,.3);position:relative;cursor:pointer;transition:.25s;border:none}
+.tog input::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.25s}
+.tog input:checked{background:linear-gradient(90deg,var(--cyan),var(--lime));box-shadow:0 0 12px rgba(163,230,53,.55)}
+.tog input:checked::after{left:18px}
+.lvl{font-size:11px;padding:3px 6px}
+.df{padding:12px 18px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end}
+.toast{position:fixed;right:18px;bottom:60px;background:linear-gradient(135deg,rgba(163,230,53,.25),rgba(34,197,94,.2));border:1px solid rgba(163,230,53,.6);padding:10px 14px;border-radius:10px;color:#fff;box-shadow:0 0 20px rgba(163,230,53,.4);opacity:0;transform:translateY(8px);transition:.3s;z-index:60;pointer-events:none}
+.toast.on{opacity:1;transform:none}
+.hint{font-size:11px;color:var(--dim)}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">🏥 ระบบจัดตารางเวร AI<small>กฎเหล็ก SSS · ตัวอย่าง mockup</small></div>
+  <button class="pill" id="wardBtn">🏨 <span id="wardName">หอเคมีบำบัด</span></button>
+  <button class="pill" onclick="shiftMonth(-1)">‹</button>
+  <span class="nav-month" id="monthLbl"></span>
+  <button class="pill" onclick="shiftMonth(1)">›</button>
+  <label class="pill">🎯 เป้าวันทำการ <input type="number" id="targetDays" value="20" style="width:56px" onchange="S.target=+this.value;render()"> วัน</label>
+  <select id="profileSel" onchange="setProfile(this.value)">
+    <option value="gov">โปรไฟล์: รัฐ · 8 ชม.</option>
+    <option value="priv">โปรไฟล์: เอกชน · 12 ชม.</option>
+  </select>
+  <button class="btn ghost" onclick="openDrawer()">⚙️ ตั้งค่า</button>
+  <button class="btn gold" onclick="regen()">🤖 AI สร้างตาราง</button>
+  <button class="btn green" onclick="toast('📊 ส่งออก .xlsx (3 ชีต) — mockup')">📊 Excel</button>
+  <button class="btn ghost" title="พิมพ์" onclick="window.print()">🖨️</button>
+</header>
+
+<div class="stats" id="stats"></div>
+<div class="wrap"><table id="grid"></table></div>
+
+<footer class="legend" id="legend"></footer>
+
+<!-- settings drawer -->
+<div class="scrim" id="scrim" onclick="closeDrawer()"></div>
+<aside class="drawer" id="drawer">
+  <div class="dh"><h3>⚙️ ตั้งค่าหน่วยงาน</h3><button class="btn ghost" onclick="closeDrawer()">✕</button></div>
+  <div class="db">
+    <div class="sec">
+      <h4>🏥 หน่วยงาน</h4>
+      <div class="row"><label>ชื่อหน่วยงาน</label><input type="text" value="โรงพยาบาลชลบุรี" style="flex:1"></div>
+      <div class="row"><label>ชื่อหอผู้ป่วย</label><input type="text" id="wardInput" value="หอเคมีบำบัด" style="flex:1" oninput="document.getElementById('wardName').textContent=this.value"></div>
+    </div>
+
+    <div class="sec">
+      <h4>🕒 กะเวร · อัตราค่าตอบแทน (บาท/ครั้ง)</h4>
+      <table id="shiftTbl"></table>
+      <p class="hint" style="margin-top:6px">ค่า 0 บันทึกได้ ค่าเวรและ OT คิดแยกตามกะ</p>
+    </div>
+
+    <div class="sec">
+      <h4>🏖️ การลา (บาท/วัน)</h4>
+      <table id="leaveTbl"></table>
+      <p class="hint" style="margin-top:6px">การลานับเป็นวันทำการ</p>
+    </div>
+
+    <div class="sec">
+      <h4>🔴 กฎการจัดเวร</h4>
+      <div class="row"><label style="min-width:0;flex:1">ห้ามเช้า+บ่ายติดกัน 2 วัน</label><select class="lvl" id="r1"><option>แข็ง</option><option>อ่อน</option><option>ปิด</option></select></div>
+      <div class="row"><label style="min-width:0;flex:1">ห้ามดึกต่อเช้า (วันถัดไป)</label><select class="lvl"><option>แข็ง</option><option>อ่อน</option><option>ปิด</option></select></div>
+      <div class="row"><label style="min-width:0;flex:1">ทำงานติดกันสูงสุด</label><input type="number" value="7" style="width:56px"> วัน <select class="lvl"><option>แข็ง</option><option>อ่อน</option><option>ปิด</option></select></div>
+      <div class="row"><label style="min-width:0;flex:1">พักขั้นต่ำระหว่างกะ</label><input type="number" value="0" style="width:56px"> ชม. <select class="lvl"><option>ปิด</option><option>แข็ง</option></select></div>
+      <div class="row"><label style="min-width:0;flex:1">เปิดใช้ OT (แถวบน)</label><label class="tog"><input type="checkbox" checked> เปิด</label></div>
+      <div class="row"><label style="min-width:0;flex:1">เด้ง OT เวรช ที่เกินเป้า</label><label class="tog"><input type="checkbox" checked> คงไว้ตามนโยบาย</label></div>
+    </div>
+
+    <div class="sec">
+      <h4>👥 คนต่อกะ (ต่อวัน)</h4>
+      <table id="needTbl"></table>
+    </div>
+
+    <div class="sec">
+      <h4>📅 เป้าวันทำการ</h4>
+      <div class="row"><label>เดือนนี้</label><input type="number" id="targetDrawer" value="20" onchange="S.target=+this.value;document.getElementById('targetDays').value=this.value;render()"> วัน/คน</div>
+      <p class="hint">วันลานับเป็นวันทำการ OT นับแยก วันหยุดไม่นับ</p>
+    </div>
+  </div>
+  <div class="df">
+    <button class="btn ghost" onclick="closeDrawer()">ยกเลิก</button>
+    <button class="btn" onclick="saveSettings()">💾 บันทึก</button>
+  </div>
+</aside>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ---------- ข้อมูลตัวอย่าง (mockup, ไม่ใช่ข้อมูลจริง) ---------- */
+const PROFILES = {
+  gov: {
+    shifts:[
+      {c:'ช',n:'เช้า',t:'08:00–16:00',norm:0,ot:800,min:5,tgt:5,col:'#FBBF24'},
+      {c:'บ',n:'บ่าย',t:'16:00–24:00',norm:360,ot:800,min:3,tgt:3,col:'#E879F9'},
+      {c:'ด',n:'ดึก',t:'24:00–08:00',norm:360,ot:800,min:2,tgt:2,col:'#22D3EE'}
+    ]
+  },
+  priv: {
+    shifts:[
+      {c:'ม',n:'เช้า 12',t:'07:00–19:00',norm:600,ot:900,min:4,tgt:4,col:'#FBBF24'},
+      {c:'น',n:'กลางคืน 12',t:'19:00–07:00',norm:700,ot:1000,min:3,tgt:3,col:'#22D3EE'}
+    ]
+  }
+};
+const LEAVES = [
+  {c:'Va',n:'พักร้อน',pay:0,col:'#A3E635'},
+  {c:'ลป',n:'ลาป่วย',pay:0,col:'#FB7185'},
+  {c:'ลก',n:'ลากิจ',pay:0,col:'#FB923C'},
+  {c:'ปช',n:'ประชุม',pay:0,col:'#2DD4BF'}
+];
+const WD = ['อา','จ','อ','พ','พฤ','ศ','ส'];
+const NURSES = [
+  {name:'นางสมใจ รักษาดี',pos:'หนต.',head:true},
+  {name:'นายภูผา มั่นคง',pos:'L5'},{name:'น.ส.ดวงดาว สว่างไสว',pos:'L5'},
+  {name:'น.ส.พิมพ์ใจ สดใส',pos:'L4'},{name:'น.ส.อรุณรัตน์ ฟ้าใหม่',pos:'L4'},
+  {name:'น.ส.นภัสสร กว้างไกล',pos:'L4'},{name:'น.ส.ธารทิพย์ ร่มเย็น',pos:'L4'},
+  {name:'น.ส.วิภาวดี ดีเลิศ',pos:'L2'},{name:'น.ส.กานต์ธิดา เมตตา',pos:'L2'},
+  {name:'น.ส.มาลี สวยงาม',pos:'L1'}
+];
+const YEAR=2026, MONTH=10; // พฤศจิกายน 2569 (พ.ศ.)
+let S = { profile:'gov', shifts:structuredClone(PROFILES.gov.shifts), leaves:structuredClone(LEAVES), target:20,
+          need:{} , months:{} };
+let DAYS = new Date(YEAR,MONTH+1,0).getDate();
+let data = {}; // nurseIdx -> {r0:[], r1:[]}
+
+/* ---------- generator (seeded, deterministic) ---------- */
+function rng(seed){ return ()=>{ seed|=0; seed=seed+0x6D2B79F5|0; let t=Math.imul(seed^seed>>>15,1|seed); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+function regen(){
+  const R = rng(42+S.profile.length*7);
+  const codes = S.shifts.map(s=>s.c);
+  data = {};
+  NURSES.forEach((n,i)=>{
+    const r0=[], r1=[];
+    for(let d=1; d<=DAYS; d++){
+      const wd = new Date(YEAR,MONTH,d).getDay();
+      if(n.head){
+        r0.push('0');
+        r1.push(wd>=1&&wd<=5 ? codes[0] : '0');
+        continue;
+      }
+      const x = R();
+      let v='0';
+      if(x<0.12) v='0';
+      else if(x<0.84) v = codes[Math.floor(R()*codes.length)];
+      else v = LEAVES[Math.floor(R()*LEAVES.length)].c;
+      r1.push(v);
+      r0.push(R()<0.1 ? codes[Math.floor(R()*codes.length)] : '0');
+    }
+    data[i]={r0,r1};
+  });
+  render();
+  toast('🤖 สร้างตารางแล้ว (mockup ใช้ข้อมูลตัวอย่าง)');
+}
+
+/* ---------- คำนวณ ---------- */
+function shiftOf(c){ return S.shifts.find(s=>s.c===c); }
+function leaveOf(c){ return S.leaves.find(l=>l.c===c); }
+function calc(i){
+  const {r0,r1}=data[i]; const isHead=NURSES[i].head;
+  let work=0, normCnt=0, normPay=0, otCnt=0, otPay=0, leavePay=0;
+  r1.forEach(c=>{
+    if(shiftOf(c)){ work++; normCnt++; normPay+=shiftOf(c).norm; }
+    else if(leaveOf(c)){ work++; leavePay+=leaveOf(c).pay; }
+  });
+  if(!isHead && isOT()) r0.forEach(c=>{ if(shiftOf(c)){ otCnt++; otPay+=shiftOf(c).ot; } });
+  return {work,normCnt,normPay,otCnt,otPay,leavePay,total:normPay+otPay+leavePay};
+}
+function isOT(){ return true; }
+function dayCount(d,c){
+  let n=0; for(let i=0;i<NURSES.length;i++){ if(data[i].r0[d]===c) n++; if(data[i].r1[d]===c) n++; } return n;
+}
+function fmt(n){ return n ? '฿'+n.toLocaleString('th-TH') : '–'; }
+
+/* ---------- render ---------- */
+function render(){
+  document.getElementById('monthLbl').textContent = `พฤศจิกายน ${YEAR+543}`;
+  const codes = S.shifts.map(s=>s.c);
+  // header
+  let h = `<thead><tr><th class="sticky1" style="width:30px">#</th><th class="sticky2">ชื่อ-สกุล</th><th class="sticky3">ตำแหน่ง</th>`;
+  for(let d=1; d<=DAYS; d++){
+    const wd=new Date(YEAR,MONTH,d).getDay();
+    h+=`<th class="${wd===0||wd===6?'we':''}">${d}<span class="wd">${WD[wd]}</span></th>`;
+  }
+  h+=`<th>วันทำการ</th><th>เวรปกติ</th><th>ค่าเวร</th><th>OT ครั้ง</th><th>ค่า OT</th><th>รวมได้รับ</th></tr></thead>`;
+  // body
+  let b='<tbody>';
+  NURSES.forEach((n,i)=>{
+    const {r0,r1}=data[i]; const t=calc(i);
+    const col = ['#FBBF24','#22D3EE','#E879F9','#A3E635','#FB923C','#2DD4BF','#818CF8','#F472B6','#60A5FA','#F59E0B'][i%10];
+    b+=`<tr class="nurse"><td class="sticky1" rowspan="2" style="color:${col};border-left:3px solid ${col}">${i+1}</td>`;
+    b+=`<td class="sticky2" rowspan="2"><b>${n.name}</b></td><td class="sticky3" rowspan="2"><span class="head" style="${n.head?'':'color:var(--cyan);border-color:rgba(34,211,238,.5)'}">${n.pos}</span></td>`;
+    for(let d=0; d<DAYS; d++){
+      const c=r0[d];
+      if(n.head){ b+=`<td class="lock" title="หนต. ไม่มีแถว OT">🔒</td>`; continue; }
+      b+=cellHTML(c,i,0,d);
+    }
+    b+=`<td rowspan="2">${t.work}</td><td rowspan="2">${t.normCnt||'–'}</td><td rowspan="2" class="money">${fmt(t.normPay)}</td>`;
+    b+=`<td rowspan="2">${n.head?'N/A':(t.otCnt||'–')}</td><td rowspan="2" class="money">${n.head?'–':fmt(t.otPay)}</td>`;
+    b+=`<td rowspan="2" class="money" style="color:var(--lime);text-shadow:0 0 8px rgba(163,230,53,.6)">${fmt(t.total)}</td></tr>`;
+    b+=`<tr>`;
+    for(let d=0; d<DAYS; d++){ b+=cellHTML(r1[d],i,1,d); }
+    b+=`</tr>`;
+  });
+  b+='</tbody>';
+  // footer per shift
+  let f='<tfoot>';
+  S.shifts.forEach(s=>{
+    f+=`<tr><td colspan="3" class="sticky1" style="text-align:right;color:var(--dim);padding-right:8px;background:#0B1030">รวม ${s.n} (${s.c}) เป้า ${s.tgt}</td>`;
+    for(let d=0; d<DAYS; d++){
+      const v=dayCount(d,s.c);
+      const cls = v<s.min ? 'tot-short' : v===s.tgt ? 'tot-ok' : 'tot-over';
+      f+=`<td class="${cls}">${v}</td>`;
+    }
+    f+=`<td colspan="6"></td></tr>`;
+  });
+  f+='</tfoot>';
+  document.getElementById('grid').innerHTML = `${h}${b}${f}`;
+  renderStats();
+  renderLegend();
+}
+function cellHTML(c,i,row,d){
+  const s=shiftOf(c), l=leaveOf(c);
+  let col='#334155', bg='transparent', txt=c;
+  if(c==='0'){ txt='0'; }
+  else if(s){ col=s.col; bg=s.col+'22'; }
+  else if(l){ col=l.col; bg=l.col+'22'; }
+  const cell = c==='0'
+    ? `<span class="cell z" onclick="cycle(${i},${row},${d})">0</span>`
+    : `<span class="cell" style="color:${col};background:${bg};border-color:${col}55;box-shadow:0 0 6px ${col}33" onclick="cycle(${i},${row},${d})">${txt}</span>`;
+  const we = [0,6].includes(new Date(YEAR,MONTH,d+1).getDay()) ? 'background:rgba(251,113,133,.05)' : '';
+  return `<td style="${we}">${cell}</td>`;
+}
+function cycle(i,row,d){
+  if(NURSES[i].head && row===0) return;
+  const seq = row===0 ? ['0',...S.shifts.map(s=>s.c)] : ['0',...S.shifts.map(s=>s.c),...S.leaves.map(l=>l.c)];
+  const arr = row===0 ? data[i].r0 : data[i].r1;
+  const k = seq.indexOf(arr[d]);
+  arr[d] = seq[(k+1)%seq.length];
+  render();
+}
+function renderStats(){
+  const short = [...Array(DAYS)].filter((_,d)=>S.shifts.some(s=>dayCount(d,s.c)<s.min)).length;
+  const avg = c => (([...Array(DAYS)].reduce((a,_,d)=>a+dayCount(d,c),0))/DAYS).toFixed(0);
+  document.getElementById('stats').innerHTML = `
+    <span class="stat s-cyan">👩‍⚕️ พยาบาล<b>${NURSES.length}</b> คน</span>
+    <span class="stat s-lime">📅 วัน<b>${DAYS}</b></span>
+    ${S.shifts.map((s,k)=>`<span class="stat" style="color:${s.col};border-color:${s.col}88">${s.n}/วัน<b>${avg(s.c)}</b></span>`).join('')}
+    ${short? `<span class="stat s-red">⚠️ วันขาดเวร<b>${short}</b></span>` : `<span class="stat s-lime">✅ ครบทุกวัน</span>`}
+    <span class="stat s-mag" style="margin-left:auto">🤖 AI กฎเหล็ก · ระดับ SSS</span>`;
+}
+function renderLegend(){
+  document.getElementById('legend').innerHTML =
+    '<b style="color:var(--txt)">สัญลักษณ์:</b> ' +
+    S.shifts.map(s=>`<span><span class="dot" style="background:${s.col};color:${s.col}"></span>${s.c} ${s.n} ${s.t}</span>`).join('') +
+    `<span><span class="dot" style="background:#E879F9;color:#E879F9"></span>OT แถวบน</span>` +
+    S.leaves.map(l=>`<span><span class="dot" style="background:${l.col};color:${l.col}"></span>${l.c} ${l.n}</span>`).join('') +
+    `<span>👑 หนต.=ล็อค</span><span style="margin-left:auto">คลิกช่องเพื่อเปลี่ยนเวร · ตัวเลขเป้าสีเขียว=ครบ สีแดง=ขาด</span>`;
+}
+
+/* ---------- การตั้งค่า ---------- */
+function openDrawer(){ renderSettings(); document.getElementById('drawer').classList.add('on'); document.getElementById('scrim').classList.add('on'); }
+function closeDrawer(){ document.getElementById('drawer').classList.remove('on'); document.getElementById('scrim').classList.remove('on'); }
+function renderSettings(){
+  let t = `<tr><th>รหัส</th><th>ชื่อ</th><th>เวลา</th><th>เวรปกติ ฿</th><th>OT ฿</th><th>ขั้นต่ำ</th><th>เป้า</th></tr>`;
+  S.shifts.forEach((s,k)=>{
+    t+=`<tr><td><span style="color:${s.col};font-weight:800">${s.c}</span></td><td><input type="text" value="${s.n}" style="width:76px" onchange="S.shifts[${k}].n=this.value"></td>
+    <td><input type="text" value="${s.t}" style="width:100px" onchange="S.shifts[${k}].t=this.value"></td>
+    <td><input type="number" value="${s.norm}" onchange="S.shifts[${k}].norm=+this.value;render()"></td>
+    <td><input type="number" value="${s.ot}" onchange="S.shifts[${k}].ot=+this.value;render()"></td>
+    <td><input type="number" value="${s.min}" style="width:50px" onchange="S.shifts[${k}].min=+this.value;render()"></td>
+    <td><input type="number" value="${s.tgt}" style="width:50px" onchange="S.shifts[${k}].tgt=+this.value;render()"></td></tr>`;
+  });
+  document.getElementById('shiftTbl').innerHTML = t;
+  let l = `<tr><th>รหัส</th><th>ประเภท</th><th>บาท/วัน</th></tr>`;
+  S.leaves.forEach((x,k)=>{
+    l+=`<tr><td><span style="color:${x.col};font-weight:800">${x.c}</span></td><td>${x.n}</td><td><input type="number" value="${x.pay}" onchange="S.leaves[${k}].pay=+this.value;render()"></td></tr>`;
+  });
+  document.getElementById('leaveTbl').innerHTML = l;
+  document.getElementById('needTbl').innerHTML = `<tr><th>กะ</th><th>ระดับขั้นต่ำ</th></tr>` +
+    S.shifts.map(s=>`<tr><td style="color:${s.col};font-weight:800">${s.c}</td><td><select class="lvl"><option>L4 ขึ้นไป 1 คน</option><option>ไม่กำหนด</option></select></td></tr>`).join('');
+  document.getElementById('targetDrawer').value = S.target;
+}
+function setProfile(p){
+  S.profile=p; S.shifts=structuredClone(PROFILES[p].shifts);
+  regen();
+  toast(`โหลดโปรไฟล์ ${p==='gov'?'รัฐ 8 ชม.':'เอกชน 12 ชม.'} แล้ว (ค่าตัวอย่าง)`);
+}
+function saveSettings(){ render(); closeDrawer(); toast('💾 บันทึกการตั้งค่าแล้ว (เก็บใน localStorage ในโปรแกรมจริง)'); }
+function shiftMonth(k){ toast('เปลี่ยนเดือน — mockup ยังไม่ดึงข้อมูลเดือนอื่น'); }
+function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('on'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('on'),2400); }
+
+/* init */
+regen();
+renderSettings();
+</script>
+</body>
+</html>

@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ตัวอย่างหน้าตั้งค่า (Mockup P1)</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Sarabun',system-ui,sans-serif;background:#F0F4FF;color:#1A2238;font-size:14px}
+header{background:linear-gradient(135deg,#1B3BA8,#2B4ECC);color:#fff;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+header h1{font-size:17px}
+header small{opacity:.75}
+.profile select{padding:6px 10px;border-radius:8px;border:none;font-size:13px}
+.wrap{display:grid;grid-template-columns:200px 1fr;gap:16px;padding:16px;max-width:1100px;margin:auto}
+nav{background:#fff;border-radius:12px;padding:8px;border:1px solid #DEE6F5;height:fit-content}
+nav button{display:block;width:100%;text-align:left;background:none;border:none;padding:9px 10px;border-radius:8px;cursor:pointer;font-size:14px;color:#1A2238}
+nav button.on{background:#EEF2FF;color:#2B4ECC;font-weight:700}
+section{background:#fff;border-radius:12px;padding:18px;border:1px solid #DEE6F5;display:none}
+section.on{display:block}
+h2{font-size:16px;margin-bottom:12px}
+.note{color:#6B7A99;font-size:12px;margin-bottom:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:7px 6px;border-bottom:1px solid #EEF2F8;text-align:left}
+th{color:#6B7A99;font-size:12px;font-weight:600}
+input[type=text],input[type=number],select{padding:5px 7px;border:1.5px solid #DEE6F5;border-radius:6px;font-size:13px;width:100%}
+input[type=number]{width:70px}
+.chip{display:inline-block;padding:2px 9px;border-radius:6px;font-weight:700;font-size:12px}
+.btn{background:#2B4ECC;color:#fff;border:none;border-radius:8px;padding:8px 14px;cursor:pointer;font-weight:700;font-size:13px}
+.btn.ghost{background:#F1F5F9;color:#6B7A99}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.toggle{display:flex;align-items:center;gap:8px;font-size:13px}
+.toggle input{width:16px;height:16px}
+.rule{border:1px solid #DEE6F5;border-radius:10px;padding:10px 12px;margin-bottom:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.rule .name{flex:1;min-width:160px;font-weight:700}
+.lvl{font-size:12px;border-radius:6px;padding:4px 8px;border:1.5px solid #DEE6F5}
+.hint{font-size:12px;color:#6B7A99}
+.warn{background:#FFF7ED;border:1px solid #FED7AA;color:#9A3412;border-radius:8px;padding:9px 12px;font-size:13px;margin-bottom:12px}
+.ok{background:#F0FDF4;border:1px solid #BBF7D0;color:#166534;border-radius:8px;padding:9px 12px;font-size:13px;margin-bottom:12px}
+@media(max-width:700px){.wrap{grid-template-columns:1fr}nav{display:flex;overflow-x:auto}nav button{white-space:nowrap}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>⚙️ ตั้งค่าหน่วยงาน — ระบบจัดตารางเวร</h1>
+    <small>ข้อมูลถูกเก็บในเครื่องนี้เท่านั้น · ส่งออกไฟล์สำรองได้ที่ปุ่มด้านล่าง</small>
+  </div>
+  <div class="profile row">
+    <label>โปรไฟล์:</label>
+    <select id="profileSel" onchange="เปลี่ยนโปรไฟล์(this.value)">
+      <option value="gov">รัฐ · เวร 8 ชม.</option>
+      <option value="priv">เอกชน · เวร 12 ชม.</option>
+      <option value="custom">กำหนดเอง</option>
+    </select>
+  </div>
+</header>
+
+<div class="wrap">
+  <nav>
+    <button class="on" data-tab="หน่วยงาน" onclick="เปิด(this)">หน่วยงาน</button>
+    <button data-tab="กะ" onclick="เปิด(this)">กะเวร</button>
+    <button data-tab="ความต้องการ" onclick="เปิด(this)">คนต่อกะ</button>
+    <button data-tab="กฎ" onclick="เปิด(this)">กฎการจัดเวร</button>
+    <button data-tab="บุคลากร" onclick="เปิด(this)">รายชื่อ</button>
+    <button data-tab="เดือน" onclick="เปิด(this)">เป้าวันทำการ</button>
+    <button data-tab="ข้อมูล" onclick="เปิด(this)">สำรอง / นำเข้า</button>
+  </nav>
+
+  <div>
+    <!-- หน่วยงาน -->
+    <section id="หน่วยงาน" class="on">
+      <h2>ข้อมูลหน่วยงาน</h2>
+      <div class="row"><label style="width:120px">ชื่อหน่วยงาน</label><input type="text" value="โรงพยาบาลชลบุรี" style="max-width:320px"></div>
+      <div class="row"><label style="width:120px">ชื่อหอผู้ป่วย</label><input type="text" value="หอเคมีบำบัด" style="max-width:320px"></div>
+      <div class="row"><label style="width:120px">อัตราค่าเวรปกติ</label><input type="number" value="360"> บาท/ครั้ง</div>
+      <div class="row"><label style="width:120px">อัตราค่า OT</label><input type="number" value="800"> บาท/ครั้ง</div>
+      <div class="ok">✅ โปรไฟล์นี้ใช้รูปแบบ 8 ชม. (รัฐ) ปิด OT ได้ที่หัวข้อ "กฎการจัดเวร"</div>
+    </section>
+
+    <!-- กะ -->
+    <section id="กะ">
+      <h2>กะเวร</h2>
+      <p class="note">เพิ่ม ลบ แก้ไขกะได้เอง กะ 12 ชม. ใช้ได้เลย ไม่ต้องแก้โค้ด</p>
+      <table>
+        <tr><th>รหัส</th><th>ชื่อ</th><th>เริ่ม</th><th>จบ</th><th>ชั่วโมง</th><th>ประเภท</th><th>สี</th><th></th></tr>
+        <tr><td><input type="text" value="ช" style="width:60px"></td><td><input type="text" value="เช้า"></td><td><input type="text" value="08:00" style="width:70px"></td><td><input type="text" value="16:00" style="width:70px"></td><td>8</td><td>ทำงาน</td><td><span class="chip" style="background:#FFF3E0;color:#D4720A">■</span></td><td><button class="btn ghost">ลบ</button></td></tr>
+        <tr><td><input type="text" value="บ" style="width:60px"></td><td><input type="text" value="บ่าย"></td><td><input type="text" value="16:00" style="width:70px"></td><td><input type="text" value="24:00" style="width:70px"></td><td>8</td><td>ทำงาน</td><td><span class="chip" style="background:#F0EBFF;color:#5B3FA3">■</span></td><td><button class="btn ghost">ลบ</button></td></tr>
+        <tr><td><input type="text" value="ด" style="width:60px"></td><td><input type="text" value="ดึก"></td><td><input type="text" value="24:00" style="width:70px"></td><td><input type="text" value="08:00" style="width:70px"></td><td>8</td><td>ทำงาน</td><td><span class="chip" style="background:#E8F0FE;color:#1565C0">■</span></td><td><button class="btn ghost">ลบ</button></td></tr>
+      </table>
+      <div class="row" style="margin-top:10px"><button class="btn">+ เพิ่มกะ</button></div>
+      <div class="hint">ตัวอย่างกะ 12 ชม. เอกชน: ม (07:00–19:00, 12 ชม.), น (19:00–07:00, 12 ชม.)</div>
+    </section>
+
+    <!-- คนต่อกะ -->
+    <section id="ความต้องการ">
+      <h2>จำนวนคนต่อกะ</h2>
+      <p class="note">แยกตามวันทำการและวันหยุด ตั้งเป็นขั้นต่ำและเป้าได้ ระบุระดับขั้นต่ำได้ เช่น ต้องมี L4 ขึ้นไปอย่างน้อย 1 คน</p>
+      <table>
+        <tr><th>กะ</th><th>วันทำการ · ขั้นต่ำ</th><th>วันทำการ · เป้า</th><th>วันหยุด · ขั้นต่ำ</th><th>วันหยุด · เป้า</th><th>ระดับขั้นต่ำ</th></tr>
+        <tr><td><span class="chip" style="background:#FFF3E0;color:#D4720A">ช</span></td><td><input type="number" value="5"></td><td><input type="number" value="5"></td><td><input type="number" value="4"></td><td><input type="number" value="4"></td><td><select><option>L4 ขึ้นไป 1 คน</option><option>ไม่กำหนด</option></select></td></tr>
+        <tr><td><span class="chip" style="background:#F0EBFF;color:#5B3FA3">บ</span></td><td><input type="number" value="3"></td><td><input type="number" value="3"></td><td><input type="number" value="3"></td><td><input type="number" value="3"></td><td><select><option>ไม่กำหนด</option></select></td></tr>
+        <tr><td><span class="chip" style="background:#E8F0FE;color:#1565C0">ด</span></td><td><input type="number" value="2"></td><td><input type="number" value="2"></td><td><input type="number" value="2"></td><td><input type="number" value="2"></td><td><select><option>L4 ขึ้นไป 1 คน</option><option>ไม่กำหนด</option></select></td></tr>
+      </table>
+      <div class="warn">⚠️ ความต้องการรวม 10 คนต่อวัน ควรตรวจกับกำลังคนจริงก่อนสร้างตาราง (ระบบจะตรวจให้อัตโนมัติเมื่อสร้างตาราง)</div>
+    </section>
+
+    <!-- กฎ -->
+    <section id="กฎ">
+      <h2>กฎการจัดเวร</h2>
+      <p class="note">แข็ง = ห้ามละเมิดเมื่อสร้างอัตโนมัติ · อ่อน = พยายามหลีกเลี่ยง · ปิด = ไม่ใช้</p>
+      <div class="rule"><div class="name">ห้ามเช้า+บ่ายติดกัน 2 วัน</div><select class="lvl"><option>แข็ง</option><option>อ่อน</option><option>ปิด</option></select></div>
+      <div class="rule"><div class="name">ห้ามดึกต่อเช้า (วันถัดไป)</div><select class="lvl"><option>แข็ง</option><option>อ่อน</option><option>ปิด</option></select></div>
+      <div class="rule"><div class="name">ทำงานติดกันสูงสุด</div><input type="number" value="7" style="width:70px"> วัน <select class="lvl"><option>แข็ง</option><option>อ่อน</option><option>ปิด</option></select></div>
+      <div class="rule"><div class="name">พักขั้นต่ำระหว่างกะ</div><input type="number" value="0" style="width:70px"> ชั่วโมง <select class="lvl"><option>ปิด</option><option>แข็ง</option><option>อ่อน</option></select></div>
+      <div class="rule"><div class="name">อนุญาตให้ควงเวร (เช้า+บ่าย ในวันเดียว)</div><select class="lvl"><option>เปิด</option><option>ปิด</option></select></div>
+      <div class="rule" style="background:#F8FAFF">
+        <div class="name">เปิดใช้ OT (แถวบน)</div>
+        <label class="toggle"><input type="checkbox" checked> เปิด — OT นับแยกจากเป้าวันทำการ</label>
+      </div>
+      <div class="hint" style="margin-top:6px">ตัวอย่างกฎเชิงลึก: "หัวหน้าหอ ลงได้เฉพาะเวรเช้าวันทำการ" กำหนดได้ที่หัวข้อรายชื่อ</div>
+    </section>
+
+    <!-- บุคลากร -->
+    <section id="บุคลากร">
+      <h2>รายชื่อบุคลากร</h2>
+      <table>
+        <tr><th>#</th><th>ชื่อ-สกุล</th><th>ระดับ</th><th>ใช้แถว OT</th><th></th></tr>
+        <tr><td>1</td><td><input type="text" value="นางสมใจ รักษาดี"></td><td><select><option selected>หนต.</option><option>L5</option><option>L4</option><option>L1</option></select></td><td><input type="checkbox"></td><td><button class="btn ghost">ลบ</button></td></tr>
+        <tr><td>2</td><td><input type="text" value="นายภูผา มั่นคง"></td><td><select><option>หนต.</option><option selected>L5</option><option>L4</option><option>L1</option></select></td><td><input type="checkbox" checked></td><td><button class="btn ghost">ลบ</button></td></tr>
+      </table>
+      <div class="row" style="margin-top:10px"><button class="btn">+ เพิ่มบุคลากร</button></div>
+    </section>
+
+    <!-- เดือน -->
+    <section id="เดือน">
+      <h2>เป้าวันทำการรายเดือน</h2>
+      <p class="note">เป้าแต่ละเดือนตั้งต่างกันได้ วันลานับเป็นวันทำการ OT นับแยก</p>
+      <table>
+        <tr><th>เดือน</th><th>เป้าวันทำการ/คน</th><th>วันหยุดพิเศษ</th></tr>
+        <tr><td>ธันวาคม 2569</td><td><input type="number" value="20"></td><td><input type="text" value="25, 31"></td></tr>
+        <tr><td>มกราคม 2570</td><td><input type="number" value="21"></td><td><input type="text" value="1"></td></tr>
+      </table>
+    </section>
+
+    <!-- ข้อมูล -->
+    <section id="ข้อมูล">
+      <h2>สำรองและนำเข้าข้อมูล</h2>
+      <p class="note">ข้อมูลอยู่ในเบราว์เซอร์เครื่องนี้เท่านั้น ควรส่งออกไฟล์สำรองเป็นระยะ</p>
+      <div class="row"><button class="btn">⬇️ ส่งออกโปรไฟล์ (.json)</button><button class="btn ghost">⬆️ นำเข้าโปรไฟล์</button></div>
+      <div class="hint">โปรไฟล์ที่ส่งออกจะไม่มีชื่อบุคลากรเมื่อเลือกตัวเลือก "แชร์เป็นแม่แบบ"</div>
+    </section>
+  </div>
+</div>
+
+<script>
+function เปิด(btn){
+  document.querySelectorAll('nav button').forEach(b=>b.classList.remove('on'));
+  btn.classList.add('on');
+  document.querySelectorAll('section').forEach(s=>s.classList.remove('on'));
+  document.getElementById(btn.dataset.tab).classList.add('on');
+}
+function เปลี่ยนโปรไฟล์(ค่า){
+  const ข้อความ = ค่า==='gov' ? 'โปรไฟล์รัฐ: กะ 8 ชม. OT เปิด' : ค่า==='priv' ? 'โปรไฟล์เอกชน: กะ 12 ชม. ปรับกะเป็น ม/น' : 'กำหนดเอง';
+  alert(ข้อความ + ' (ตัวอย่าง mockup ยังไม่ทำงานจริง)');
+}
+</script>
+</body>
+</html>

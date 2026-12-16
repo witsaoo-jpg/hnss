@@ -1,0 +1,798 @@
+/*!
+ * app.js — ระบบจัดตารางเวรพยาบาล AI (v2)
+ * Credit : Witsanukorn Oya
+ * ข้อมูลทั้งหมดเก็บใน localStorage ของเบราว์เซอร์เครื่องนี้เท่านั้น
+ */
+'use strict';
+
+/* ══════════════ ค่าคงที่ ══════════════ */
+const LS_KEY = 'hnss_v2';
+const LS_OLD = 'ระบบเวรชลบุรี_v42_Masterpiece';
+const LEVELS = ['หนต.', 'L5', 'L4', 'L3', 'L2', 'L1', 'PN', 'NA'];
+const LEVEL_RANK = { 'หนต.': 6, L5: 5, L4: 4, L3: 3, L2: 2, L1: 1, PN: 0, NA: -1 };
+const DOUBLE_OK = ['L5', 'L4', 'L3', 'L2', 'L1'];          // ระดับที่ควงเวรได้ (ตามโค้ดเดิม)
+const MONTHS_TH = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+const WD = ['อา','จ','อ','พ','พฤ','ศ','ส'];
+const WD_FULL = ['อาทิตย์','จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์'];
+const NURSE_COLORS = ['#FBBF24','#22D3EE','#E879F9','#A3E635','#FB923C','#2DD4BF','#818CF8','#F472B6','#60A5FA','#F59E0B'];
+
+const PRESETS = {
+  gov: {
+    shifts: [
+      { c:'ช', n:'เช้า', t:'08:00–16:00', norm:0,   ot:800, min:5, tgt:5, minSenior:0, col:'#FBBF24' },
+      { c:'บ', n:'บ่าย', t:'16:00–24:00', norm:360, ot:800, min:3, tgt:3, minSenior:0, col:'#E879F9' },
+      { c:'ด', n:'ดึก',  t:'24:00–08:00', norm:360, ot:800, min:2, tgt:2, minSenior:0, col:'#22D3EE' },
+    ],
+    workWeekdays: [1,2,3,4,5],
+    autoTarget: true,
+    target: 20,
+    rules: { noNightToMorning:true, allowDouble:true, noDoubleTwoDays:true, maxConsec:7, minRest:0, otEnabled:true },
+  },
+  priv: {
+    shifts: [
+      { c:'D', n:'Day',   t:'08:00–20:00', norm:0, ot:0, min:4, tgt:4, minSenior:0, col:'#FBBF24' },
+      { c:'N', n:'Night', t:'20:00–08:00', norm:0, ot:0, min:3, tgt:3, minSenior:0, col:'#22D3EE' },
+    ],
+    workWeekdays: [0,1,2,3,4,5,6],
+    autoTarget: false,
+    target: 15,
+    rules: { noNightToMorning:true, allowDouble:false, noDoubleTwoDays:true, maxConsec:5, minRest:0, otEnabled:true },
+  },
+};
+const DEFAULT_LEAVES = [
+  { c:'Va', n:'พักร้อน', pay:0, col:'#A3E635' },
+  { c:'ลป', n:'ลาป่วย',  pay:0, col:'#FB7185' },
+  { c:'ลก', n:'ลากิจ',   pay:0, col:'#FB923C' },
+  { c:'ปช', n:'ประชุม',  pay:0, col:'#2DD4BF' },
+];
+const DEMO_NURSES = [
+  ['นางสมใจ รักษาดี','หนต.'],['นายภูผา มั่นคง','L5'],['น.ส.ดวงดาว สว่างไสว','L5'],
+  ['น.ส.พิมพ์ใจ สดใส','L4'],['น.ส.อรุณรัตน์ ฟ้าใหม่','L4'],['น.ส.นภัสสร กว้างไกล','L4'],
+  ['น.ส.ธารทิพย์ ร่มเย็น','L4'],['น.ส.วิภาวดี ดีเลิศ','L2'],['น.ส.กานต์ธิดา เมตตา','L2'],['น.ส.มาลี สวยงาม','L1'],
+];
+
+const clone = o => JSON.parse(JSON.stringify(o));
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const baht = n => n ? '฿' + n.toLocaleString('th-TH') : '–';
+
+/* ══════════════ สถานะ (DB) ══════════════ */
+function freshDB() {
+  const now = new Date();
+  const p = PRESETS.gov;
+  return {
+    v: 2,
+    org: { hospital: '', ward: 'หอผู้ป่วย' },
+    profile: 'gov',
+    shifts: clone(p.shifts),
+    leaves: clone(DEFAULT_LEAVES),
+    rules: clone(p.rules),
+    seniorLevel: 'L4',
+    workWeekdays: clone(p.workWeekdays),
+    autoTarget: p.autoTarget,
+    defaultTarget: p.target,
+    nurses: DEMO_NURSES.map(([name, pos], k) => ({ id: k + 1, name, pos })),
+    nextId: DEMO_NURSES.length + 1,
+    months: {},
+    cur: { y: now.getFullYear(), m: now.getMonth() },
+  };
+}
+let DB = freshDB();
+let lockMode = false, BUSY = false, RUN = 0, editingId = null, saveTimer = null;
+
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try { localStorage.setItem(LS_KEY, JSON.stringify(DB)); }
+    catch (e) { toast('⚠️ บันทึกไม่ได้ (พื้นที่เบราว์เซอร์เต็มหรือถูกปิด) — กรุณาสำรองเป็นไฟล์', 'warn', 5000); }
+  }, 150);
+}
+function load() {
+  let raw = null;
+  try { raw = localStorage.getItem(LS_KEY); } catch (e) {}
+  if (raw) {
+    try { DB = Object.assign(freshDB(), JSON.parse(raw)); return 'loaded'; } catch (e) {}
+  }
+  try {
+    const old = localStorage.getItem(LS_OLD);
+    if (old) { migrateV42(JSON.parse(old)); save(); return 'migrated'; }
+  } catch (e) { console.warn('migrate failed', e); }
+  return 'new';
+}
+
+/* ย้ายข้อมูลจากเวอร์ชันเดิม (script.js v42) */
+function migrateV42(o) {
+  const db = freshDB();
+  if (o.ชื่อหอ) db.org.ward = o.ชื่อหอ;
+  if (Array.isArray(o.วันทำการปกติ)) db.workWeekdays = o.วันทำการปกติ.slice();
+  if (o.เป้าวันทำการต่อเดือน) { db.defaultTarget = +o.เป้าวันทำการต่อเดือน; db.autoTarget = false; }
+  const sh = db.shifts;
+  if (o.เป้าจำนวนเช้าต่อวัน != null) { sh[0].min = sh[0].tgt = +o.เป้าจำนวนเช้าต่อวัน; }
+  if (o.เป้าจำนวนบ่ายต่อวัน != null) { sh[1].min = sh[1].tgt = +o.เป้าจำนวนบ่ายต่อวัน; }
+  if (o.เป้าจำนวนดึกต่อวัน  != null) { sh[2].min = sh[2].tgt = +o.เป้าจำนวนดึกต่อวัน; }
+  if (o.อัตราค่าเวรปกติ != null) { sh[1].norm = sh[2].norm = +o.อัตราค่าเวรปกติ; }
+  if (o.อัตราค่าโอที != null) { sh.forEach(s => s.ot = +o.อัตราค่าโอที); }
+  if (Array.isArray(o.รายชื่อพยาบาล) && o.รายชื่อพยาบาล.length) {
+    db.nurses = o.รายชื่อพยาบาล.map(n => ({ id: n.รหัส, name: n.ชื่อ, pos: n.ตำแหน่ง }));
+    db.nextId = Math.max(...db.nurses.map(n => n.id)) + 1;
+  }
+  Object.entries(o.วันหยุดพิเศษ || {}).forEach(([mk, list]) => { monthOf(db, mk).holidays = list.slice(); });
+  Object.entries(o.ข้อมูลเวร || {}).forEach(([k, v]) => {
+    const [mk, id, row, day] = k.split('|');
+    const [y, m] = mk.split('-').map(Number);
+    const days = new Date(y, m + 1, 0).getDate();
+    const mo = monthOf(db, mk);
+    if (!mo.sched[id]) mo.sched[id] = { r0: Array(days).fill('0'), r1: Array(days).fill('0') };
+    const d = +day - 1;
+    if (d >= 0 && d < days) mo.sched[id][+row === 0 ? 'r0' : 'r1'][d] = v;
+  });
+  DB = db;
+  setTimeout(() => toast('📦 ย้ายข้อมูลจากเวอร์ชันเดิมเรียบร้อย (รายชื่อ วันหยุด และตารางเวร)', 'ok', 5000), 300);
+}
+
+/* ══════════════ เดือน / วัน ══════════════ */
+const mKey = () => `${DB.cur.y}-${DB.cur.m}`;
+function monthOf(db, key) {
+  if (!db.months[key]) db.months[key] = { holidays: [], target: null, sched: {}, locks: {} };
+  const mo = db.months[key];
+  mo.sched = mo.sched || {}; mo.locks = mo.locks || {}; mo.holidays = mo.holidays || [];
+  return mo;
+}
+const M = () => monthOf(DB, mKey());
+const DAYS = () => new Date(DB.cur.y, DB.cur.m + 1, 0).getDate();
+function isHol(day) {
+  const wd = new Date(DB.cur.y, DB.cur.m, day).getDay();
+  return !DB.workWeekdays.includes(wd) || M().holidays.includes(day);
+}
+function workDaysInMonth() { let n = 0; for (let d = 1; d <= DAYS(); d++) if (!isHol(d)) n++; return n; }
+function monthTarget() {
+  const mo = M();
+  if (mo.target != null) return mo.target;
+  return DB.autoTarget ? workDaysInMonth() : DB.defaultTarget;
+}
+const isHead = n => !!n && String(n.pos || '').includes('หนต');
+const isSenior = n => (LEVEL_RANK[n.pos] ?? 0) >= (LEVEL_RANK[DB.seniorLevel] ?? 4);
+function nurseTarget(n) {
+  let t = (n.target != null && n.target !== '') ? +n.target : monthTarget();
+  if (isHead(n)) t = Math.min(t, workDaysInMonth());
+  return t;
+}
+function row(n) {                       // ตารางของพยาบาลคนนี้ในเดือนปัจจุบัน
+  const mo = M(), D = DAYS();
+  let r = mo.sched[n.id];
+  if (!r) r = mo.sched[n.id] = { r0: Array(D).fill('0'), r1: Array(D).fill('0') };
+  if (r.r0.length !== D) { r.r0 = r.r0.slice(0, D).concat(Array(Math.max(0, D - r.r0.length)).fill('0')); }
+  if (r.r1.length !== D) { r.r1 = r.r1.slice(0, D).concat(Array(Math.max(0, D - r.r1.length)).fill('0')); }
+  return r;
+}
+const lockKey = (id, r, d) => `${id}|${r}|${d}`;
+const isLocked = (id, r, d) => has(M().locks, lockKey(id, r, d));
+
+/* ══════════════ กะ ══════════════ */
+function parseT(t) {
+  const parts = String(t).split(/[–\-]/).map(x => x.trim());
+  const p = x => { const [h, m] = x.split(':').map(Number); return (h || 0) + (m || 0) / 60; };
+  const st = p(parts[0] || '0'), en = p(parts[1] || '0');
+  let hrs = ((en - st) % 24 + 24) % 24; if (hrs === 0) hrs = 24;
+  return { start: st, hours: hrs };
+}
+const shiftOf = c => DB.shifts.find(s => s.c === c);
+const leaveOf = c => DB.leaves.find(l => l.c === c);
+const isNight = s => { const { start } = parseT(s.t); return start >= 19 || start < 5; };
+function derivedRules() {
+  const R = DB.rules, S = DB.shifts.map(s => ({ ...s, ...parseT(s.t) }));
+  const nights = S.filter(s => s.start >= 19 || s.start < 5 || s.start >= 24);
+  const days = S.filter(s => !nights.includes(s));
+  const morning = days.length ? days.reduce((a, b) => (a.start <= b.start ? a : b)) : null;
+  const forbidPairs = [];
+  if (R.noNightToMorning && morning) nights.forEach(n => forbidPairs.push({ from: n.c, to: morning.c }));
+  const allowedDouble = [];
+  if (R.allowDouble) {
+    for (const a of S) for (const b of S) {
+      if (a === b || nights.includes(b) || nights.includes(a)) continue;
+      if (Math.abs(((a.start + a.hours) % 24) - (b.start % 24)) < 1e-6) allowedDouble.push([a.c, b.c]);
+    }
+  }
+  return {
+    maxConsecutive: +R.maxConsec || 0,
+    forbidPairs, allowedDouble,
+    forbidConsecutiveDouble: !!R.noDoubleTwoDays,
+    minRestHours: +R.minRest || 0,
+    otEnabled: !!R.otEnabled,
+  };
+}
+
+/* ══════════════ ค่าตอบแทน (ใช้ร่วมกันทั้งหน้าจอและ Excel) ══════════════ */
+function payOf(n) {
+  const r = row(n), head = isHead(n);
+  const res = { work: 0, mainCnt: 0, mainPay: 0, otCnt: 0, otPay: 0, leaveCnt: 0, leavePay: 0, byShift: {}, byLeave: {} };
+  DB.shifts.forEach(s => res.byShift[s.c] = { main: 0, ot: 0 });
+  DB.leaves.forEach(l => res.byLeave[l.c] = 0);
+  r.r1.forEach(c => {
+    const s = shiftOf(c), l = leaveOf(c);
+    if (s) { res.work++; res.mainCnt++; res.mainPay += +s.norm || 0; res.byShift[c].main++; }
+    else if (l) { res.work++; res.leaveCnt++; res.leavePay += +l.pay || 0; res.byLeave[c]++; }
+  });
+  if (!head) r.r0.forEach(c => {
+    const s = shiftOf(c);
+    if (s) { res.otCnt++; res.otPay += +s.ot || 0; res.byShift[c].ot++; }
+  });
+  res.total = res.mainPay + res.otPay + res.leavePay;
+  return res;
+}
+function dayCount(d, c) {
+  let n = 0;
+  DB.nurses.forEach(nu => { const r = row(nu); if (r.r0[d] === c) n++; if (r.r1[d] === c) n++; });
+  return n;
+}
+function seniorCount(d, c) {
+  let n = 0;
+  DB.nurses.forEach(nu => { if (!isSenior(nu)) return; const r = row(nu); if (r.r0[d] === c || r.r1[d] === c) n++; });
+  return n;
+}
+
+/* ══════════════ วาดหน้าจอ ══════════════ */
+function render() {
+  const D = DAYS();
+  document.getElementById('monthLbl').textContent = `${MONTHS_TH[DB.cur.m]} ${DB.cur.y + 543}`;
+  document.getElementById('wardName').textContent = DB.org.ward || 'หอผู้ป่วย';
+  document.getElementById('orgLine').textContent = DB.org.hospital || 'กฎเหล็ก SSS · ข้อมูลเก็บในเครื่องนี้';
+  document.getElementById('targetDays').value = monthTarget();
+  document.getElementById('profileSel').value = DB.profile;
+  document.getElementById('lockBtn').classList.toggle('on', lockMode);
+  document.getElementById('lockBtn').textContent = '🔒 ล็อกช่อง' + (lockMode ? ': เปิด' : '');
+
+  let h = `<thead><tr><th class="s1">#</th><th class="s2">ชื่อ-สกุล</th><th class="s3">ระดับ</th>`;
+  for (let d = 1; d <= D; d++) {
+    const wd = new Date(DB.cur.y, DB.cur.m, d).getDay();
+    const hol = isHol(d), spec = M().holidays.includes(d);
+    h += `<th class="dayh ${hol ? 'hol' : ''} ${spec ? 'spec' : ''}" onclick="toggleHoliday(${d})" title="คลิกเพื่อสลับ วันทำการ/วันหยุด">${d}<span class="wd">${WD[wd]}</span></th>`;
+  }
+  h += `<th>วันทำการ</th><th>เวรปกติ</th><th>ค่าเวร</th><th>OT ครั้ง</th><th>ค่า OT</th><th>รวมได้รับ</th></tr></thead>`;
+
+  let b = '<tbody>';
+  DB.nurses.forEach((n, i) => {
+    const r = row(n), t = payOf(n), head = isHead(n), tg = nurseTarget(n);
+    const col = NURSE_COLORS[i % NURSE_COLORS.length];
+    b += `<tr><td class="s1" rowspan="2" style="color:${col};border-left:3px solid ${col}">${i + 1}</td>${nameCell(n)}`;
+    for (let d = 0; d < D; d++) {
+      if (head) { b += `<td class="lockrow" title="หนต. ไม่มีแถว OT">🔒</td>`; continue; }
+      b += cellHTML(n, 0, d, r.r0[d]);
+    }
+    const wcol = t.work === tg ? 'var(--lime)' : 'var(--red)';
+    b += `<td rowspan="2" style="color:${wcol};font-weight:800" title="เป้า ${tg} วัน">${t.work}${t.work !== tg ? `<br><span style="font-size:9px">เป้า ${tg}</span>` : ''}</td>`;
+    b += `<td rowspan="2">${t.mainCnt || '–'}</td><td rowspan="2" class="money">${baht(t.mainPay)}</td>`;
+    b += `<td rowspan="2">${head ? 'N/A' : (t.otCnt || '–')}</td><td rowspan="2" class="money">${head ? '–' : baht(t.otPay)}</td>`;
+    b += `<td rowspan="2" class="money" style="color:var(--lime);text-shadow:0 0 8px rgba(163,230,53,.6)">${baht(t.total)}</td></tr><tr>`;
+    for (let d = 0; d < D; d++) b += cellHTML(n, 1, d, r.r1[d]);
+    b += `</tr>`;
+  });
+  b += '</tbody>';
+
+  let f = '<tfoot>';
+  DB.shifts.forEach(s => {
+    f += `<tr><td colspan="3" class="s1">รวม ${esc(s.n)} (${esc(s.c)}) เป้า ${s.tgt}${s.minSenior > 0 ? ` · อาวุโส ≥${s.minSenior}` : ''}</td>`;
+    for (let d = 0; d < D; d++) {
+      const v = dayCount(d, s.c);
+      const senOk = !(s.minSenior > 0) || seniorCount(d, s.c) >= s.minSenior;
+      const cls = (v < s.min || !senOk) ? 'tot-short' : v === s.tgt ? 'tot-ok' : 'tot-over';
+      f += `<td class="${cls}" title="${senOk ? '' : 'ระดับอาวุโสไม่พอ'}">${v}${senOk ? '' : '*'}</td>`;
+    }
+    f += `<td colspan="6"></td></tr>`;
+  });
+  f += '</tfoot>';
+  document.getElementById('grid').innerHTML = h + b + f;
+  renderStats(); renderLegend(); save();
+}
+function nameCell(n) {
+  if (editingId === n.id) {
+    return `<td class="s2" rowspan="2"><div class="nm">
+        <input type="text" class="nm-in" id="inlName" value="${esc(n.name)}" onkeydown="if(event.key==='Enter')commitInline(${n.id});if(event.key==='Escape')cancelInline()">
+        <button class="ed" style="opacity:1" onclick="commitInline(${n.id})" title="บันทึก">✅</button>
+        <button class="ed" style="opacity:1" onclick="cancelInline()" title="ยกเลิก">✖️</button></div></td>
+      <td class="s3" rowspan="2"><select id="inlPos" style="padding:2px 3px;font-size:11px">${LEVELS.map(l => `<option ${l === n.pos ? 'selected' : ''}>${l}</option>`).join('')}</select></td>`;
+  }
+  return `<td class="s2" rowspan="2"><div class="nm"><b ondblclick="startInline(${n.id})" title="${esc(n.name)} · ดับเบิลคลิกเพื่อแก้ไข">${esc(n.name)}</b>
+      <button class="ed" onclick="startInline(${n.id})" title="แก้ไขชื่อ/ระดับ">✏️</button></div></td>
+    <td class="s3" rowspan="2"><span class="badge ${isHead(n) ? 'head' : ''}">${esc(n.pos)}</span></td>`;
+}
+function cellHTML(n, r, d, c) {
+  const s = shiftOf(c), l = leaveOf(c), lk = isLocked(n.id, r, d);
+  const hol = isHol(d + 1) ? 'holc' : '';
+  const ev = `onclick="cellClick(${n.id},${r},${d})" oncontextmenu="return toggleLockCell(${n.id},${r},${d})"`;
+  if (!s && !l) return `<td class="${hol}"><span class="cell z ${lk ? 'lk' : ''}" ${ev}>${lk ? '🔒' : '0'}</span></td>`;
+  const col = (s || l).col;
+  return `<td class="${hol}"><span class="cell ${lk ? 'lk' : ''}" style="color:${col};background:${col}22;border-color:${col}55;box-shadow:0 0 6px ${col}33" ${ev}>${lk ? '🔒' : ''}${esc(c)}</span></td>`;
+}
+function renderStats() {
+  const D = DAYS();
+  let short = 0;
+  for (let d = 0; d < D; d++) if (DB.shifts.some(s => dayCount(d, s.c) < s.min || (s.minSenior > 0 && seniorCount(d, s.c) < s.minSenior))) short++;
+  const otTotal = DB.nurses.reduce((a, n) => a + payOf(n).otPay, 0);
+  const payTotal = DB.nurses.reduce((a, n) => a + payOf(n).total, 0);
+  document.getElementById('stats').innerHTML = `
+    <span class="stat s-cyan">👩‍⚕️ พยาบาล<b>${DB.nurses.length}</b> คน</span>
+    <span class="stat s-lime">📅 วันทำการเดือนนี้<b>${workDaysInMonth()}</b>/${D}</span>
+    ${DB.shifts.map(s => `<span class="stat" style="color:${s.col};border-color:${s.col}88">${esc(s.n)}/วัน<b>${s.tgt}</b></span>`).join('')}
+    ${short ? `<span class="stat s-red">⚠️ วันขาดเวร<b>${short}</b></span>` : `<span class="stat s-lime">✅ ครบทุกวัน</span>`}
+    <span class="stat s-mag">💰 OT<b>${baht(otTotal)}</b> · รวม<b>${baht(payTotal)}</b></span>
+    <span class="stat s-cyan" style="margin-left:auto">🔒 ล็อก<b>${Object.keys(M().locks).length}</b> ช่อง</span>`;
+}
+function renderLegend() {
+  document.getElementById('legend').innerHTML =
+    '<b style="color:var(--txt)">สัญลักษณ์:</b> ' +
+    DB.shifts.map(s => `<span><span class="dot" style="background:${s.col};color:${s.col}"></span>${esc(s.c)} ${esc(s.n)} ${esc(s.t)}</span>`).join('') +
+    `<span>แถวบน = OT</span>` +
+    DB.leaves.map(l => `<span><span class="dot" style="background:${l.col};color:${l.col}"></span>${esc(l.c)} ${esc(l.n)}</span>`).join('') +
+    `<span>👑 หนต.=ล็อก</span><span style="margin-left:auto">คลิกวันที่=สลับวันหยุด · คลิกช่อง=เปลี่ยนเวร · คลิกขวา=ล็อก</span>`;
+}
+
+/* ══════════════ แก้ไขช่อง / ล็อก ══════════════ */
+function cellClick(id, r, d) {
+  const n = DB.nurses.find(x => x.id === id);
+  if (isHead(n) && r === 0) return;
+  if (lockMode) { toggleLockCell(id, r, d); return; }
+  const seq = r === 0 ? ['0', ...DB.shifts.map(s => s.c)]
+                      : ['0', ...(isHead(n) ? [DB.shifts[0].c] : DB.shifts.map(s => s.c)), ...DB.leaves.map(l => l.c)];
+  const arr = row(n)[r ? 'r1' : 'r0'];
+  arr[d] = seq[(seq.indexOf(arr[d]) + 1) % seq.length];
+  if (isLocked(id, r, d)) M().locks[lockKey(id, r, d)] = arr[d];
+  render();
+}
+function toggleLockCell(id, r, d) {
+  const n = DB.nurses.find(x => x.id === id);
+  if (!n || (isHead(n) && r === 0)) return false;
+  const k = lockKey(id, r, d), L = M().locks;
+  if (has(L, k)) delete L[k]; else L[k] = row(n)[r ? 'r1' : 'r0'][d];
+  render(); return false;
+}
+function toggleLockMode() {
+  lockMode = !lockMode; render();
+  toast(lockMode ? '🔒 โหมดล็อก: คลิกช่องเพื่อล็อก/ปลดล็อก' : 'ปิดโหมดล็อก');
+}
+function lockAllFilled() {
+  let c = 0;
+  DB.nurses.forEach(n => { const r = row(n); for (let d = 0; d < DAYS(); d++) {
+    if (r.r1[d] !== '0') { M().locks[lockKey(n.id, 1, d)] = r.r1[d]; c++; }
+    if (r.r0[d] !== '0' && !isHead(n)) { M().locks[lockKey(n.id, 0, d)] = r.r0[d]; c++; }
+  }});
+  render(); toast(`🔐 ล็อกช่องที่มีเวรแล้ว ${c} ช่อง`);
+}
+function unlockAll() {
+  if (!Object.keys(M().locks).length) return;
+  if (!confirm('ปลดล็อกทุกช่องในเดือนนี้?')) return;
+  M().locks = {}; render(); toast('🔓 ปลดล็อกทั้งหมดแล้ว');
+}
+function clearAll() {
+  if (!confirm('🗑️ ล้างเวรทั้งหมดในเดือนนี้? (ช่องที่ล็อกไว้จะยังอยู่)')) return;
+  DB.nurses.forEach(n => { const r = row(n); for (let d = 0; d < DAYS(); d++) {
+    if (!isLocked(n.id, 0, d)) r.r0[d] = '0';
+    if (!isLocked(n.id, 1, d)) r.r1[d] = '0';
+  }});
+  render(); toast('🗑️ ล้างตารางแล้ว (ช่องที่ล็อกยังอยู่)');
+}
+
+/* ══════════════ วันหยุด / เป้า / เดือน ══════════════ */
+function toggleHoliday(day) {
+  const list = M().holidays, k = list.indexOf(day);
+  if (k >= 0) list.splice(k, 1); else list.push(day);
+  if (isHol(day)) DB.nurses.forEach(n => {          // หนต. ลงวันหยุดไม่ได้
+    const r = row(n);
+    if (isHead(n) && shiftOf(r.r1[day - 1]) && !isLocked(n.id, 1, day - 1)) r.r1[day - 1] = '0';
+  });
+  render();
+  toast(isHol(day) ? `🔴 วันที่ ${day} เป็นวันหยุด · วันทำการเดือนนี้ ${workDaysInMonth()} วัน · เป้า ${monthTarget()}`
+                   : `⚪ วันที่ ${day} เป็นวันทำการ · วันทำการเดือนนี้ ${workDaysInMonth()} วัน · เป้า ${monthTarget()}`);
+}
+function setTargetManual(v) {
+  if (v === '' || v == null) M().target = null; else M().target = Math.max(0, +v);
+  render(); if (drawerOpen()) renderDrawer();
+}
+function shiftMonth(k) {
+  let { y, m } = DB.cur; m += k;
+  if (m > 11) { m = 0; y++; } if (m < 0) { m = 11; y--; }
+  DB.cur = { y, m }; editingId = null; render();
+  toast(`📅 ${MONTHS_TH[m]} ${y + 543}`);
+}
+
+/* ══════════════ AI จัดเวร ══════════════ */
+function buildCfg() {
+  const D = DAYS();
+  const locks = {};
+  DB.nurses.forEach((n, i) => {
+    for (let r = 0; r < 2; r++) for (let d = 0; d < D; d++) {
+      const k = lockKey(n.id, r, d);
+      if (has(M().locks, k)) locks[`${i}|${r}|${d}`] = M().locks[k];
+    }
+  });
+  return {
+    seed: 7, year: DB.cur.y, month: DB.cur.m, days: D,
+    holidays: M().holidays.slice(), offWeekdays: [0,1,2,3,4,5,6].filter(w => !DB.workWeekdays.includes(w)), holidayMain: true,
+    headShift: DB.shifts[0].c,
+    shifts: DB.shifts.map(s => ({ c: s.c, n: s.n, ...parseT(s.t), norm: +s.norm || 0, ot: +s.ot || 0, min: +s.min || 0, tgt: +s.tgt || 0, minSenior: +s.minSenior || 0 })),
+    leaves: DB.leaves.map(l => ({ c: l.c, n: l.n, pay: +l.pay || 0 })),
+    nurses: DB.nurses.map(n => ({ id: n.id, name: n.name, pos: n.pos, head: isHead(n), senior: isSenior(n), noDouble: !DOUBLE_OK.includes(n.pos), target: nurseTarget(n) })),
+    rules: derivedRules(),
+    locks,
+  };
+}
+function hasSchedule() { return DB.nurses.some(n => row(n).r1.some(v => v !== '0')); }
+function regen(opts) {
+  opts = opts || {};
+  if (BUSY) return;
+  if (!DB.shifts.length) { toast('⚠️ ยังไม่มีกะเวร ตั้งค่าก่อน', 'warn'); return; }
+  BUSY = true;
+  const btn = document.getElementById('genBtn');
+  btn.disabled = true; btn.textContent = '⏳ AI กำลังคิด...';
+  setTimeout(() => {
+    try {
+      const iters = opts.iters || 150000;
+      const cfg = buildCfg();
+      const pre = Solver.precheck(cfg);
+      RUN++; cfg.seed = 7 + RUN * 101 + Date.now() % 997;
+      const warm = !opts.fresh && hasSchedule();
+      const init = warm ? { r0: DB.nurses.map(n => row(n).r0), r1: DB.nurses.map(n => row(n).r1) } : null;
+      let out = Solver.generateSchedule(cfg, { iters, init });
+      let extra = 0;
+      while ((out.report.hardViolations > 0 || out.report.deficitTotal > 0) && extra < 2) {
+        extra++; RUN++; cfg.seed += 131;
+        const nxt = Solver.generateSchedule(cfg, { iters, init: out.schedule });
+        if (nxt.report.score <= out.report.score) out = nxt;
+      }
+      DB.nurses.forEach((n, i) => { M().sched[n.id] = { r0: out.schedule.r0[i].slice(), r1: out.schedule.r1[i].slice() }; });
+      render();
+      const r = out.report, perfect = r.hardViolations === 0 && r.deficitTotal === 0;
+      let msg = (perfect ? '✅ ตารางสมบูรณ์' : '🤖 ยังไม่สมบูรณ์ — กดอีกครั้งเพื่อให้ AI จัดต่อ')
+        + ` · คะแนน ${r.score.toLocaleString('th-TH')} (ยิ่งต่ำยิ่งดี)`
+        + `\nคนขาด ${r.deficitTotal} · ผิดกฎ ${Math.round(r.hardViolations / 10000)} · OT ${r.otCountTotal} ครั้ง (${baht(r.otPayTotal)}) · ล็อก ${Object.keys(cfg.locks).length} ช่อง`;
+      if (!perfect && pre.warnings.length) msg += '\n⚠ ' + pre.warnings.join('\n⚠ ');
+      toast(msg, perfect ? 'ok' : 'warn', perfect ? 4000 : 7000);
+    } catch (e) {
+      console.error(e); toast('❌ เกิดข้อผิดพลาดในการจัดเวร: ' + e.message, 'warn', 6000);
+    } finally {
+      BUSY = false; btn.disabled = false;
+      btn.textContent = hasSchedule() ? '🤖 AI จัดต่อ / ปรับให้ดีขึ้น' : '🤖 AI สร้างตาราง';
+    }
+  }, 30);
+}
+
+/* ══════════════ รายชื่อพยาบาล ══════════════ */
+function startInline(id) { editingId = id; render(); setTimeout(() => document.getElementById('inlName')?.focus(), 30); }
+function cancelInline() { editingId = null; render(); }
+function commitInline(id) {
+  const nm = document.getElementById('inlName').value.trim(), ps = document.getElementById('inlPos').value;
+  if (!nm) { toast('⚠️ กรุณาใส่ชื่อ', 'warn'); return; }
+  setNurse(id, { name: nm, pos: ps }); editingId = null; render();
+}
+function setNurse(id, patch) {
+  const n = DB.nurses.find(x => x.id === id); if (!n) return;
+  const wasHead = isHead(n);
+  Object.assign(n, patch);
+  if (!wasHead && isHead(n)) {
+    Object.values(DB.months).forEach(mo => {
+      if (mo.sched[id]) mo.sched[id].r0 = mo.sched[id].r0.map(() => '0');
+      Object.keys(mo.locks).forEach(k => { if (k.startsWith(id + '|0|')) delete mo.locks[k]; });
+    });
+    toast('👑 ตั้งเป็น หนต.: ลงเฉพาะเวรแรกในวันทำการ ไม่มี OT');
+  }
+  save();
+}
+function addNurse() {
+  const nm = document.getElementById('newName').value.trim(), ps = document.getElementById('newPos').value;
+  if (!nm) { toast('⚠️ กรุณาใส่ชื่อ', 'warn'); return; }
+  DB.nurses.push({ id: DB.nextId++, name: nm, pos: ps });
+  document.getElementById('newName').value = '';
+  render(); renderDrawer(); toast(`➕ เพิ่ม ${nm} (${ps})`);
+}
+function removeNurse(id) {
+  const n = DB.nurses.find(x => x.id === id);
+  if (!n || DB.nurses.length <= 1) return;
+  if (!confirm(`ลบ ${n.name} ออกจากรายชื่อ? (เวรในเดือนต่างๆ ของคนนี้จะถูกลบด้วย)`)) return;
+  DB.nurses = DB.nurses.filter(x => x.id !== id);
+  Object.values(DB.months).forEach(mo => {
+    delete mo.sched[id];
+    Object.keys(mo.locks).forEach(k => { if (k.startsWith(id + '|')) delete mo.locks[k]; });
+  });
+  render(); renderDrawer();
+}
+function moveNurse(id, dir) {
+  const i = DB.nurses.findIndex(x => x.id === id), j = i + dir;
+  if (i < 0 || j < 0 || j >= DB.nurses.length) return;
+  [DB.nurses[i], DB.nurses[j]] = [DB.nurses[j], DB.nurses[i]];
+  render(); renderDrawer();
+}
+
+/* ══════════════ โปรไฟล์ ══════════════ */
+function setProfile(p) {
+  if (p === 'custom') { DB.profile = 'custom'; render(); openDrawer(); return; }
+  if (!confirm(`เปลี่ยนเป็นโปรไฟล์ ${p === 'gov' ? 'รัฐ เวร 8 ชม.' : 'เอกชน เวร 12 ชม. (D/N)'}?\nกะเวร กฎ และวันทำการจะถูกตั้งใหม่ และตาราง/ช่องล็อกของเดือนนี้จะถูกล้าง (รายชื่อยังอยู่)`)) {
+    document.getElementById('profileSel').value = DB.profile; return;
+  }
+  const P = PRESETS[p];
+  DB.profile = p; DB.shifts = clone(P.shifts); DB.rules = clone(P.rules);
+  DB.workWeekdays = clone(P.workWeekdays); DB.autoTarget = P.autoTarget; DB.defaultTarget = P.target;
+  const mo = M(); mo.sched = {}; mo.locks = {}; mo.target = null;
+  render(); if (drawerOpen()) renderDrawer();
+  toast(`โหลดโปรไฟล์ ${p === 'gov' ? 'รัฐ 8 ชม.' : 'เอกชน 12 ชม. (D 08–20 / N 20–08)'} แล้ว · อย่าลืมตั้งอัตราค่าเวร/OT ใน ⚙️ ตั้งค่า`, 'ok', 5000);
+}
+function markCustom() { if (DB.profile !== 'custom') { DB.profile = 'custom'; } }
+
+/* ══════════════ ลิ้นชักตั้งค่า ══════════════ */
+const drawerOpen = () => document.getElementById('drawer').classList.contains('on');
+function openDrawer() { renderDrawer(); document.getElementById('drawer').classList.add('on'); document.getElementById('scrim').classList.add('on'); }
+function closeDrawer() { document.getElementById('drawer').classList.remove('on'); document.getElementById('scrim').classList.remove('on'); render(); }
+function setShift(k, f, v) {
+  const s = DB.shifts[k];
+  if (f === 'c') {
+    v = String(v).trim(); if (!v) return renderDrawer();
+    if (DB.shifts.some((x, j) => j !== k && x.c === v) || leaveOf(v) || v === '0') { toast('⚠️ รหัสนี้ใช้แล้ว', 'warn'); return renderDrawer(); }
+    renameCode(s.c, v);
+  }
+  s[f] = ['norm','ot','min','tgt','minSenior'].includes(f) ? Math.max(0, +v || 0) : v;
+  markCustom(); render(); renderDrawer();
+}
+function renameCode(oldC, newC) {
+  Object.values(DB.months).forEach(mo => {
+    Object.values(mo.sched).forEach(r => { r.r0 = r.r0.map(x => x === oldC ? newC : x); r.r1 = r.r1.map(x => x === oldC ? newC : x); });
+    Object.keys(mo.locks).forEach(k => { if (mo.locks[k] === oldC) mo.locks[k] = newC; });
+  });
+}
+function addShift() {
+  let c = 'S' + (DB.shifts.length + 1); while (shiftOf(c)) c += '+';
+  DB.shifts.push({ c, n:'กะใหม่', t:'08:00–16:00', norm:0, ot:0, min:1, tgt:1, minSenior:0, col:'#60A5FA' });
+  markCustom(); render(); renderDrawer();
+}
+function removeShift(k) {
+  if (DB.shifts.length <= 1) return;
+  if (!confirm(`ลบกะ ${DB.shifts[k].c}? เวรกะนี้ในตารางจะถูกล้าง`)) return;
+  renameCode(DB.shifts[k].c, '0'); DB.shifts.splice(k, 1); markCustom(); render(); renderDrawer();
+}
+function setLeave(k, f, v) {
+  const l = DB.leaves[k];
+  if (f === 'c') {
+    v = String(v).trim(); if (!v) return renderDrawer();
+    if (DB.leaves.some((x, j) => j !== k && x.c === v) || shiftOf(v) || v === '0') { toast('⚠️ รหัสนี้ใช้แล้ว', 'warn'); return renderDrawer(); }
+    renameCode(l.c, v);
+  }
+  l[f] = f === 'pay' ? (+v || 0) : v; render(); renderDrawer();
+}
+function addLeave() { let c = 'ล' + (DB.leaves.length + 1); while (leaveOf(c)) c += '+'; DB.leaves.push({ c, n:'ลาอื่นๆ', pay:0, col:'#94A3B8' }); render(); renderDrawer(); }
+function removeLeave(k) {
+  if (!confirm(`ลบประเภทลา ${DB.leaves[k].c}?`)) return;
+  renameCode(DB.leaves[k].c, '0'); DB.leaves.splice(k, 1); render(); renderDrawer();
+}
+function setRule(f, v) { DB.rules[f] = v; markCustom(); render(); }
+function toggleWeekday(wd) {
+  const k = DB.workWeekdays.indexOf(wd);
+  if (k >= 0) DB.workWeekdays.splice(k, 1); else DB.workWeekdays.push(wd);
+  render(); renderDrawer();
+}
+function renderDrawer() {
+  const R = DB.rules, mo = M();
+  const opt = (arr, v) => arr.map(x => `<option ${x === v ? 'selected' : ''}>${x}</option>`).join('');
+  document.getElementById('drawerBody').innerHTML = `
+  <div class="sec"><h4>🏥 หน่วยงาน</h4>
+    <div class="row"><label>ชื่อโรงพยาบาล</label><input type="text" style="flex:1" value="${esc(DB.org.hospital)}" placeholder="เช่น โรงพยาบาล..." onchange="DB.org.hospital=this.value;render()"></div>
+    <div class="row"><label>ชื่อหอผู้ป่วย</label><input type="text" style="flex:1" value="${esc(DB.org.ward)}" onchange="DB.org.ward=this.value;render()"></div>
+  </div>
+
+  <div class="sec"><h4>👩‍⚕️ รายชื่อพยาบาล · ระดับ</h4>
+    <p class="hint" style="margin-bottom:6px">แก้ชื่อ/ระดับได้ทันที · เป้าเว้นว่าง = ใช้เป้าของเดือน · หนต. ลงเฉพาะกะแรกในวันทำการ ไม่มี OT · PN/NA ไม่ควงเวร</p>
+    <table><tr><th>#</th><th>ชื่อ-สกุล</th><th>ระดับ</th><th>เป้า</th><th></th></tr>
+    ${DB.nurses.map((n, i) => `<tr><td>${i + 1}</td>
+      <td><input type="text" value="${esc(n.name)}" onchange="if(this.value.trim()){setNurse(${n.id},{name:this.value.trim()});render()}"></td>
+      <td><select onchange="setNurse(${n.id},{pos:this.value});render();renderDrawer()">${opt(LEVELS, n.pos)}</select></td>
+      <td><input type="number" min="0" max="31" style="width:52px" placeholder="${monthTarget()}" value="${n.target ?? ''}" onchange="setNurse(${n.id},{target:this.value===''?null:+this.value});render()"></td>
+      <td style="white-space:nowrap"><button class="btn ghost mini" onclick="moveNurse(${n.id},-1)">▲</button><button class="btn ghost mini" onclick="moveNurse(${n.id},1)">▼</button><button class="btn danger mini" onclick="removeNurse(${n.id})">ลบ</button></td></tr>`).join('')}
+    </table>
+    <div class="row" style="margin-top:8px"><input type="text" id="newName" placeholder="ชื่อ-สกุล" style="flex:1" onkeydown="if(event.key==='Enter')addNurse()">
+      <select id="newPos">${opt(LEVELS, 'L1')}</select><button class="btn" onclick="addNurse()">+ เพิ่ม</button></div>
+    <div class="row"><label>ระดับอาวุโสตั้งแต่</label><select onchange="DB.seniorLevel=this.value;render();renderDrawer()">${opt(LEVELS.slice(0, 6), DB.seniorLevel)}</select> <span class="hint">ใช้กับ "อาวุโสขั้นต่ำ" ของแต่ละกะ</span></div>
+  </div>
+
+  <div class="sec"><h4>🕒 กะเวร · คนต่อกะ · อัตราค่าตอบแทน</h4>
+    <table><tr><th>รหัส</th><th>ชื่อ</th><th>เวลา</th><th>ขั้นต่ำ</th><th>เป้า</th><th>อาวุโส</th><th>ค่าเวร฿</th><th>OT฿</th><th></th></tr>
+    ${DB.shifts.map((s, k) => `<tr>
+      <td><input type="text" value="${esc(s.c)}" style="width:38px" onchange="setShift(${k},'c',this.value)"></td>
+      <td><input type="text" value="${esc(s.n)}" style="width:64px" onchange="setShift(${k},'n',this.value)"></td>
+      <td><input type="text" value="${esc(s.t)}" style="width:96px" title="รูปแบบ 08:00–16:00" onchange="setShift(${k},'t',this.value)"></td>
+      <td><input type="number" min="0" value="${s.min}" style="width:44px" onchange="setShift(${k},'min',this.value)"></td>
+      <td><input type="number" min="0" value="${s.tgt}" style="width:44px" onchange="setShift(${k},'tgt',this.value)"></td>
+      <td><input type="number" min="0" value="${s.minSenior || 0}" style="width:44px" title="จำนวนคนระดับ ${DB.seniorLevel} ขึ้นไปขั้นต่ำ" onchange="setShift(${k},'minSenior',this.value)"></td>
+      <td><input type="number" min="0" value="${s.norm}" style="width:58px" onchange="setShift(${k},'norm',this.value)"></td>
+      <td><input type="number" min="0" value="${s.ot}" style="width:58px" onchange="setShift(${k},'ot',this.value)"></td>
+      <td style="white-space:nowrap"><input type="color" class="colorin" value="${s.col}" onchange="setShift(${k},'col',this.value)"><button class="btn danger mini" onclick="removeShift(${k})">ลบ</button></td></tr>`).join('')}
+    </table>
+    <div class="row" style="margin-top:8px"><button class="btn" onclick="addShift()">+ เพิ่มกะ</button><span class="hint">ค่าเวร = แถวล่าง (เวรทำการ) · OT = แถวบน · ใส่ 0 ได้ · กะแรกคือกะของ หนต.</span></div>
+  </div>
+
+  <div class="sec"><h4>🏖️ การลา (นับเป็นวันทำการ)</h4>
+    <table><tr><th>รหัส</th><th>ชื่อ</th><th>บาท/วัน</th><th></th></tr>
+    ${DB.leaves.map((l, k) => `<tr>
+      <td><input type="text" value="${esc(l.c)}" style="width:44px" onchange="setLeave(${k},'c',this.value)"></td>
+      <td><input type="text" value="${esc(l.n)}" onchange="setLeave(${k},'n',this.value)"></td>
+      <td><input type="number" value="${l.pay}" onchange="setLeave(${k},'pay',this.value)"></td>
+      <td style="white-space:nowrap"><input type="color" class="colorin" value="${l.col}" onchange="setLeave(${k},'col',this.value)"><button class="btn danger mini" onclick="removeLeave(${k})">ลบ</button></td></tr>`).join('')}
+    </table>
+    <div class="row" style="margin-top:8px"><button class="btn" onclick="addLeave()">+ เพิ่มประเภทลา</button></div>
+  </div>
+
+  <div class="sec"><h4>🔴 กฎการจัดเวร (กฎแข็ง)</h4>
+    <div class="rule"><span>ห้ามเวรดึก/กลางคืน ต่อเวรเช้าวันถัดไป</span><label class="tog"><input type="checkbox" ${R.noNightToMorning ? 'checked' : ''} onchange="setRule('noNightToMorning',this.checked)"></label></div>
+    <div class="rule"><span>อนุญาตควงเวรในวันเดียว (เช่น ช+บ) · เฉพาะ L1–L5</span><label class="tog"><input type="checkbox" ${R.allowDouble ? 'checked' : ''} onchange="setRule('allowDouble',this.checked)"></label></div>
+    <div class="rule"><span>ห้ามควงเวร 2 วันติดกัน</span><label class="tog"><input type="checkbox" ${R.noDoubleTwoDays ? 'checked' : ''} onchange="setRule('noDoubleTwoDays',this.checked)"></label></div>
+    <div class="rule"><span>ทำงานติดกันสูงสุด (0 = ไม่จำกัด)</span><input type="number" min="0" value="${R.maxConsec}" onchange="setRule('maxConsec',+this.value)"> วัน</div>
+    <div class="rule"><span>พักขั้นต่ำระหว่างเวร (0 = ปิด)</span><input type="number" min="0" value="${R.minRest}" onchange="setRule('minRest',+this.value)"> ชม.</div>
+    <div class="rule"><span>เปิดใช้ OT (แถวบน) · ส่วนที่วันทำการไม่พอ AI จะเติมเป็น OT</span><label class="tog"><input type="checkbox" ${R.otEnabled ? 'checked' : ''} onchange="setRule('otEnabled',this.checked)"></label></div>
+  </div>
+
+  <div class="sec"><h4>📅 วันทำการ · เป้าวันทำการ</h4>
+    <p class="hint" style="margin-bottom:6px">วันทำการปกติในสัปดาห์ (หนต. ลงเฉพาะวันเหล่านี้ · พยาบาลอื่นลงวันหยุดได้ตามปกติ)</p>
+    <div class="row">${WD_FULL.map((n, i) => `<span class="wdchip ${DB.workWeekdays.includes(i) ? 'on' : ''}" onclick="toggleWeekday(${i})">${n}</span>`).join('')}</div>
+    <p class="hint" style="margin:6px 0">วันหยุดพิเศษ/วันที่รัฐบาลประกาศหยุด: คลิกหัววันที่ในตาราง (สีแดง = หยุด) · เดือนนี้หยุดพิเศษ: ${mo.holidays.length ? mo.holidays.sort((a, b) => a - b).join(', ') : '–'}</p>
+    <div class="rule"><span>คำนวณเป้าอัตโนมัติจากวันทำการของเดือน (<b>${workDaysInMonth()}</b> วัน)</span><label class="tog"><input type="checkbox" ${DB.autoTarget ? 'checked' : ''} onchange="DB.autoTarget=this.checked;render();renderDrawer()"></label></div>
+    ${DB.autoTarget ? '' : `<div class="row"><label>เป้าตั้งต้นทุกเดือน</label><input type="number" min="0" max="31" value="${DB.defaultTarget}" onchange="DB.defaultTarget=+this.value;render()"> วัน/คน</div>`}
+    <div class="row"><label>เป้าเฉพาะเดือนนี้</label><input type="number" min="0" max="31" placeholder="${DB.autoTarget ? workDaysInMonth() : DB.defaultTarget}" value="${mo.target ?? ''}" onchange="setTargetManual(this.value)"> <span class="hint">เว้นว่าง = ใช้ค่าตั้งต้น</span></div>
+  </div>
+
+  <div class="sec"><h4>💾 สำรอง / นำเข้า</h4>
+    <p class="hint" style="margin-bottom:8px">ข้อมูลอยู่ในเบราว์เซอร์เครื่องนี้เท่านั้น ถ้าล้างประวัติ/แคช ข้อมูลจะหาย ควรสำรองเป็นไฟล์เป็นระยะ</p>
+    <div class="row">
+      <button class="btn" onclick="exportJSON(false)">⬇️ สำรองทั้งหมด (.json)</button>
+      <button class="btn ghost" onclick="exportJSON(true)" title="ไม่มีชื่อบุคลากรและตารางเวร">⬇️ แชร์เป็นแม่แบบ</button>
+      <button class="btn ghost" onclick="document.getElementById('importFile').click()">⬆️ นำเข้า</button>
+      <button class="btn danger" onclick="resetAll()">♻️ เริ่มใหม่</button>
+    </div>
+  </div>`;
+}
+
+/* ══════════════ สำรอง / นำเข้า ══════════════ */
+function download(name, blob) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+function exportJSON(template) {
+  const data = clone(DB);
+  if (template) { data.nurses = []; data.months = {}; data.nextId = 1; data.org.hospital = data.org.hospital || ''; }
+  const stamp = new Date().toISOString().slice(0, 10);
+  download(`hnss_${template ? 'template' : 'backup'}_${stamp}.json`, new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+}
+function importJSON(inp) {
+  const f = inp.files[0]; if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    try {
+      const o = JSON.parse(rd.result);
+      if (o.v !== 2 || !Array.isArray(o.shifts)) throw new Error('ไม่ใช่ไฟล์ของโปรแกรมนี้');
+      const tmpl = !o.nurses || !o.nurses.length;
+      if (!confirm(tmpl ? 'นำเข้าแม่แบบ (กะ กฎ อัตรา)? รายชื่อและตารางเดิมยังอยู่' : 'นำเข้าข้อมูลทั้งหมด? ข้อมูลปัจจุบันจะถูกแทนที่')) return;
+      if (tmpl) { ['org','profile','shifts','leaves','rules','seniorLevel','workWeekdays','autoTarget','defaultTarget'].forEach(k => { if (k in o) DB[k] = o[k]; }); }
+      else DB = Object.assign(freshDB(), o);
+      render(); renderDrawer(); toast('✅ นำเข้าเรียบร้อย', 'ok');
+    } catch (e) { toast('❌ นำเข้าไม่ได้: ' + e.message, 'warn', 5000); }
+    inp.value = '';
+  };
+  rd.readAsText(f);
+}
+function resetAll() {
+  if (!confirm('♻️ ล้างข้อมูลทั้งหมดและเริ่มใหม่? (แนะนำให้สำรองก่อน)')) return;
+  DB = freshDB(); render(); renderDrawer(); toast('เริ่มใหม่แล้ว');
+}
+
+/* ══════════════ ส่งออก Excel ══════════════ */
+function exportExcel() {
+  if (typeof XLSX === 'undefined') { toast('❌ โหลดไลบรารี Excel ไม่สำเร็จ (vendor/xlsx.full.min.js)', 'warn', 5000); return; }
+  const D = DAYS(), monthName = `${MONTHS_TH[DB.cur.m]} ${DB.cur.y + 543}`;
+  const title = `ตารางเวร ${DB.org.ward || ''}${DB.org.hospital ? ' · ' + DB.org.hospital : ''} · ${monthName}`;
+  const credit = 'Credit : Witsanukorn Oya';
+  const days = Array.from({ length: D }, (_, i) => i + 1);
+  const wb = XLSX.utils.book_new();
+
+  /* ชีต 1: ตารางเวร */
+  const shiftCols = DB.shifts.map(s => `${s.c} ปกติ`);
+  const otCols = DB.shifts.map(s => `${s.c} OT`);
+  const head1 = ['#', 'ชื่อ-สกุล', 'ระดับ', 'แถว', ...days, 'วันทำการ', 'เป้า', ...shiftCols, 'วันลา', 'ค่าเวร (บาท)', ...otCols, 'OT ครั้ง', 'ค่า OT (บาท)', 'ค่าการลา (บาท)', 'รวมได้รับ (บาท)'];
+  const head2 = ['', '', '', '', ...days.map(d => WD[new Date(DB.cur.y, DB.cur.m, d).getDay()] + (isHol(d) ? ' (หยุด)' : '')), ...Array(head1.length - 4 - D).fill('')];
+  const aoa = [[title], [`วันทำการเดือนนี้ ${workDaysInMonth()} วัน · เป้าวันทำการ ${monthTarget()} วัน/คน · แถว OT = ล่วงเวลา, แถวหลัก = เวรทำการ`], head1, head2];
+  const merges = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 10 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 14 } }];
+  DB.nurses.forEach((n, i) => {
+    const r = row(n), p = payOf(n), head = isHead(n);
+    const rOT = [i + 1, n.name, n.pos, 'OT', ...r.r0.map(v => head ? '' : (v === '0' ? '' : v))];
+    const rMain = ['', '', '', 'หลัก', ...r.r1.map(v => v === '0' ? '' : v)];
+    rOT.push(p.work, nurseTarget(n), ...DB.shifts.map(s => p.byShift[s.c].main), p.leaveCnt, p.mainPay,
+             ...DB.shifts.map(s => head ? 0 : p.byShift[s.c].ot), head ? 0 : p.otCnt, head ? 0 : p.otPay, p.leavePay, p.total);
+    const rr = aoa.length;
+    aoa.push(rOT, rMain);
+    [0, 1, 2].forEach(c => merges.push({ s: { r: rr, c }, e: { r: rr + 1, c } }));
+    for (let c = 4 + D; c < head1.length; c++) merges.push({ s: { r: rr, c }, e: { r: rr + 1, c } });
+  });
+  aoa.push([]);
+  DB.shifts.forEach(s => aoa.push(['', `รวม ${s.n} (${s.c})`, `เป้า ${s.tgt}`, `ขั้นต่ำ ${s.min}`, ...days.map((_, d) => dayCount(d, s.c))]));
+  const tot = DB.nurses.reduce((a, n) => { const p = payOf(n); a.main += p.mainPay; a.ot += isHead(n) ? 0 : p.otPay; a.leave += p.leavePay; a.all += p.total; return a; }, { main: 0, ot: 0, leave: 0, all: 0 });
+  aoa.push([]);
+  aoa.push(['', 'รวมค่าเวร', tot.main], ['', 'รวมค่า OT', tot.ot], ['', 'รวมค่าการลา', tot.leave], ['', 'รวมทั้งหมด', tot.all]);
+  aoa.push([]);
+  aoa.push(['', 'อัตรา: ' + DB.shifts.map(s => `${s.c} ${s.n} ${s.t} ค่าเวร ${s.norm} / OT ${s.ot} บาท`).join(' · ')]);
+  aoa.push(Array(head1.length - 1).fill('').concat([credit]));
+  const ws1 = XLSX.utils.aoa_to_sheet(aoa);
+  ws1['!merges'] = merges;
+  ws1['!cols'] = [{ wch: 4 }, { wch: 26 }, { wch: 7 }, { wch: 6 }, ...days.map(() => ({ wch: 4.5 })), ...Array(head1.length - 4 - D).fill({ wch: 11 })];
+  ws1['!freeze'] = { xSplit: 4, ySplit: 4 };
+  XLSX.utils.book_append_sheet(wb, ws1, 'ตารางเวร');
+
+  /* ชีต 2: ค่าตอบแทน (แยกกะ) */
+  const h2 = ['#', 'ชื่อ-สกุล', 'ระดับ'];
+  DB.shifts.forEach(s => h2.push(`${s.c} ปกติ (ครั้ง)`, `${s.c} ปกติ ×${s.norm}฿`, `${s.c} OT (ครั้ง)`, `${s.c} OT ×${s.ot}฿`));
+  DB.leaves.forEach(l => h2.push(`${l.c} (วัน)`));
+  h2.push('ค่าการลา', 'วันทำการ', 'รวมค่าเวร', 'รวมค่า OT', 'รวมได้รับ');
+  const a2 = [[`สรุปค่าตอบแทน · ${DB.org.ward || ''} · ${monthName}`], h2];
+  DB.nurses.forEach((n, i) => {
+    const p = payOf(n), head = isHead(n), rr = [i + 1, n.name, n.pos];
+    DB.shifts.forEach(s => {
+      const m = p.byShift[s.c].main, o = head ? 0 : p.byShift[s.c].ot;
+      rr.push(m, m * (+s.norm || 0), o, o * (+s.ot || 0));
+    });
+    DB.leaves.forEach(l => rr.push(p.byLeave[l.c]));
+    rr.push(p.leavePay, p.work, p.mainPay, head ? 0 : p.otPay, p.total);
+    a2.push(rr);
+  });
+  a2.push([], ['', 'รวมทั้งหมด', '', ...Array(h2.length - 4).fill(''), tot.all], [], ['', credit]);
+  const ws2 = XLSX.utils.aoa_to_sheet(a2);
+  ws2['!cols'] = [{ wch: 4 }, { wch: 26 }, { wch: 7 }, ...Array(h2.length - 3).fill({ wch: 12 })];
+  XLSX.utils.book_append_sheet(wb, ws2, 'ค่าตอบแทน');
+
+  /* ชีต 3: ความครอบคลุม */
+  const a3 = [[`ความครอบคลุมรายวัน · ${monthName}`], ['กะ', 'ขั้นต่ำ', 'เป้า', ...days, 'วันที่ขาด']];
+  DB.shifts.forEach(s => {
+    const vals = days.map((_, d) => dayCount(d, s.c));
+    a3.push([`${s.c} ${s.n}`, s.min, s.tgt, ...vals, vals.filter(v => v < s.min).length]);
+    if (s.minSenior > 0) {
+      const sv = days.map((_, d) => seniorCount(d, s.c));
+      a3.push([`  อาวุโส ${DB.seniorLevel}+ ใน ${s.c}`, s.minSenior, '', ...sv, sv.filter(v => v < s.minSenior).length]);
+    }
+  });
+  a3.push(['วันหยุด', '', '', ...days.map(d => isHol(d) ? 'หยุด' : '')], [], ['', credit]);
+  const ws3 = XLSX.utils.aoa_to_sheet(a3);
+  ws3['!cols'] = [{ wch: 18 }, { wch: 7 }, { wch: 6 }, ...days.map(() => ({ wch: 4.5 })), { wch: 9 }];
+  XLSX.utils.book_append_sheet(wb, ws3, 'ความครอบคลุม');
+
+  /* ชีต 4: การตั้งค่า */
+  const R = DB.rules;
+  const a4 = [['การตั้งค่าที่ใช้จัดตารางนี้'], [],
+    ['หน่วยงาน', DB.org.hospital], ['หอผู้ป่วย', DB.org.ward], ['เดือน', monthName],
+    ['โปรไฟล์', DB.profile === 'gov' ? 'รัฐ 8 ชม.' : DB.profile === 'priv' ? 'เอกชน 12 ชม.' : 'กำหนดเอง'],
+    ['วันทำการในสัปดาห์', DB.workWeekdays.slice().sort().map(w => WD_FULL[w]).join(', ')],
+    ['วันหยุดพิเศษเดือนนี้', M().holidays.slice().sort((a, b) => a - b).join(', ') || '-'],
+    ['วันทำการเดือนนี้', workDaysInMonth()], ['เป้าวันทำการ/คน', monthTarget()], [],
+    ['กะ', 'ชื่อ', 'เวลา', 'ขั้นต่ำ', 'เป้า', 'อาวุโสขั้นต่ำ', 'ค่าเวร (บาท)', 'OT (บาท)'],
+    ...DB.shifts.map(s => [s.c, s.n, s.t, s.min, s.tgt, s.minSenior || 0, +s.norm || 0, +s.ot || 0]), [],
+    ['ประเภทลา', 'ชื่อ', 'บาท/วัน'], ...DB.leaves.map(l => [l.c, l.n, +l.pay || 0]), [],
+    ['กฎ', 'ค่า'],
+    ['ห้ามดึกต่อเช้า', R.noNightToMorning ? 'ใช่' : 'ไม่'], ['อนุญาตควงเวร (L1–L5)', R.allowDouble ? 'ใช่' : 'ไม่'],
+    ['ห้ามควง 2 วันติด', R.noDoubleTwoDays ? 'ใช่' : 'ไม่'], ['ทำงานติดกันสูงสุด (วัน)', R.maxConsec || 'ไม่จำกัด'],
+    ['พักขั้นต่ำ (ชม.)', R.minRest || 'ปิด'], ['เปิด OT', R.otEnabled ? 'ใช่' : 'ไม่'],
+    ['ระดับอาวุโสตั้งแต่', DB.seniorLevel], [], ['', credit]];
+  const ws4 = XLSX.utils.aoa_to_sheet(a4);
+  ws4['!cols'] = [{ wch: 24 }, { wch: 22 }, { wch: 14 }, { wch: 8 }, { wch: 8 }, { wch: 12 }, { wch: 12 }, { wch: 10 }];
+  XLSX.utils.book_append_sheet(wb, ws4, 'การตั้งค่า');
+
+  const safe = s => String(s || '').replace(/[\\/:*?"<>|]/g, '').trim();
+  XLSX.writeFile(wb, `ตารางเวร_${safe(DB.org.ward) || 'หอผู้ป่วย'}_${MONTHS_TH[DB.cur.m]}_${DB.cur.y + 543}.xlsx`);
+  toast('📊 ส่งออก Excel แล้ว (4 ชีต: ตารางเวร · ค่าตอบแทน · ความครอบคลุม · การตั้งค่า)', 'ok', 4000);
+}
+
+/* ══════════════ แจ้งเตือน ══════════════ */
+function toast(msg, kind, ms) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.className = 'toast on ' + (kind || '');
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), ms || 2600);
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (drawerOpen()) closeDrawer(); else if (editingId) cancelInline(); } });
+
+/* ══════════════ เริ่มต้น ══════════════ */
+(function init() {
+  const st = load();
+  render();
+  document.getElementById('genBtn').textContent = hasSchedule() ? '🤖 AI จัดต่อ / ปรับให้ดีขึ้น' : '🤖 AI สร้างตาราง';
+  if (st === 'new') setTimeout(() => toast('👋 ยินดีต้อนรับ · ตั้งค่าหน่วยงาน รายชื่อ และอัตราค่าเวรที่ ⚙️ ตั้งค่า แล้วกด 🤖 AI สร้างตาราง', 'ok', 6000), 300);
+})();
