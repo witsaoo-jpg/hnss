@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ระบบจัดตารางเวรพยาบาล AI</title>
+<meta name="description" content="โปรแกรมจัดตารางเวรพยาบาลฟรี ใช้ได้ทั้งเวร 8 ชม. และ 12 ชม. ข้อมูลเก็บในเครื่อง">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#05060F;--panel:rgba(14,18,40,.78);--line:rgba(34,211,238,.22);--cyan:#22D3EE;--mag:#E879F9;--lime:#A3E635;--amber:#FBBF24;--red:#FB7185;--txt:#E6F1FF;--dim:#7C8DB5}
+body{font-family:'Sarabun',system-ui,sans-serif;background:var(--bg);color:var(--txt);font-size:13px;min-height:100vh;
+  background-image:radial-gradient(900px 500px at 10% -10%,rgba(232,121,249,.14),transparent 60%),radial-gradient(800px 500px at 110% 0%,rgba(34,211,238,.14),transparent 60%);background-attachment:fixed}
+header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:rgba(8,11,28,.92);box-shadow:0 0 26px rgba(34,211,238,.12);position:sticky;top:0;z-index:20}
+.logo{font-weight:800;font-size:16px;color:#fff;text-shadow:0 0 12px rgba(34,211,238,.8);margin-right:6px}
+.logo small{display:block;color:var(--dim);font-size:10px;font-weight:500;text-shadow:none}
+.grp{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.sep{width:1px;height:26px;background:var(--line);margin:0 2px}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:10px;border:1px solid var(--line);background:rgba(5,8,22,.7);color:var(--txt);cursor:pointer;font:inherit;font-size:12px;transition:.2s}
+.pill:hover{border-color:var(--cyan);box-shadow:0 0 14px rgba(34,211,238,.35)}
+.btn{padding:8px 13px;border-radius:10px;border:1px solid rgba(34,211,238,.55);background:linear-gradient(135deg,rgba(34,211,238,.22),rgba(232,121,249,.22));color:#fff;font:inherit;font-weight:700;font-size:12px;cursor:pointer;box-shadow:0 0 14px rgba(34,211,238,.28);transition:.2s;white-space:nowrap}
+.btn:hover{box-shadow:0 0 24px rgba(34,211,238,.6)}
+.btn:disabled{opacity:.6;cursor:wait}
+.btn.gold{border-color:rgba(251,191,36,.7);background:linear-gradient(135deg,rgba(251,191,36,.3),rgba(245,158,11,.2));box-shadow:0 0 16px rgba(251,191,36,.35)}
+.btn.green{border-color:rgba(163,230,53,.7);background:linear-gradient(135deg,rgba(163,230,53,.25),rgba(34,197,94,.15));box-shadow:0 0 16px rgba(163,230,53,.3)}
+.btn.ghost{background:transparent;box-shadow:none;color:var(--dim)}
+.btn.ghost:hover{color:#fff;border-color:var(--mag);box-shadow:0 0 14px rgba(232,121,249,.4)}
+.btn.danger{border-color:rgba(251,113,133,.6);background:linear-gradient(135deg,rgba(251,113,133,.22),rgba(190,18,60,.15));box-shadow:0 0 14px rgba(251,113,133,.3)}
+.btn.danger:hover{box-shadow:0 0 24px rgba(251,113,133,.6)}
+.btn.on{color:var(--amber);border-color:var(--amber);box-shadow:0 0 22px rgba(251,191,36,.7)}
+.btn.mini{padding:2px 7px;font-size:11px}
+.nav-month{font-weight:800;color:#fff;text-shadow:0 0 10px rgba(232,121,249,.7);padding:0 6px;min-width:130px;text-align:center}
+select,input{background:rgba(5,8,22,.85);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit;font-size:12px;outline:none}
+input:focus,select:focus{border-color:var(--cyan);box-shadow:0 0 12px rgba(34,211,238,.35)}
+input[type=number]{width:72px}
+.stats{display:flex;gap:8px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);align-items:center}
+.stat{padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--panel);font-size:12px;box-shadow:0 0 12px rgba(34,211,238,.08)}
+.stat b{font-size:14px;margin-left:4px}
+.s-cyan{color:var(--cyan);border-color:rgba(34,211,238,.5)}.s-mag{color:var(--mag);border-color:rgba(232,121,249,.5)}.s-lime{color:var(--lime);border-color:rgba(163,230,53,.5)}.s-red{color:var(--red);border-color:rgba(251,113,133,.6);box-shadow:0 0 14px rgba(251,113,133,.35)}
+.wrap{padding:12px 16px 4px;overflow:auto;max-height:calc(100vh - 175px)}
+table.grid{border-collapse:separate;border-spacing:0;font-size:11px;min-width:1400px;width:100%}
+.grid th,.grid td{border-right:1px solid rgba(34,211,238,.1);border-bottom:1px solid rgba(34,211,238,.1);text-align:center;padding:2px 3px;white-space:nowrap}
+.grid thead th{position:sticky;top:0;background:#0B1030;z-index:5;color:var(--cyan);font-weight:700;padding:6px 3px}
+.grid thead th .wd{display:block;font-size:9px;color:var(--dim);font-weight:500}
+.grid td.s1,.grid th.s1{position:sticky;left:0;background:#0A0E26;z-index:6;width:30px;min-width:30px;max-width:30px}
+.grid td.s2,.grid th.s2{position:sticky;left:30px;background:#0A0E26;z-index:6;text-align:left;width:180px;min-width:180px;max-width:180px;overflow:hidden;text-overflow:ellipsis}
+.grid td.s3,.grid th.s3{position:sticky;left:210px;background:#0A0E26;z-index:6;width:64px;min-width:64px;max-width:64px;border-right:2px solid rgba(34,211,238,.35)}
+.grid thead th.s1,.grid thead th.s2,.grid thead th.s3{z-index:9;background:#0B1030}
+.grid tfoot td.s1{background:#0B1030;text-align:right;color:var(--dim);padding-right:8px;width:auto;max-width:none}
+.grid tbody td{background:rgba(10,14,38,.6)}
+.grid thead th.dayh{cursor:pointer;user-select:none;transition:.15s}
+.grid thead th.dayh:hover{background:#16204d}
+.grid thead th.hol{color:var(--red);background:#2a0f22;text-shadow:0 0 8px rgba(251,113,133,.7)}
+.grid thead th.hol .wd{color:#fda4af}
+.grid thead th.spec::after{content:'หยุด';display:block;font-size:8px;color:var(--red)}
+.grid td.holc{background:rgba(251,113,133,.07)}
+.cell{min-width:28px;height:20px;padding:0 2px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:11px;cursor:pointer;transition:.15s;border:1px solid transparent}
+.cell:hover{transform:scale(1.18);box-shadow:0 0 10px currentColor}
+.cell.lk{outline:1.5px dashed #fff;outline-offset:1px}
+.z{color:#334155;font-weight:700}
+.grid td.bad .cell{outline:2px solid var(--red);outline-offset:1px;animation:blink 1s ease-in-out infinite}
+@keyframes blink{50%{outline-color:#fda4af;box-shadow:0 0 10px rgba(251,113,133,.8)}}
+.lockrow{background:repeating-linear-gradient(45deg,rgba(251,191,36,.08) 0 4px,rgba(251,191,36,.02) 4px 8px)!important;color:var(--amber);cursor:not-allowed;font-size:10px;opacity:.8}
+.money{font-weight:700;text-align:right!important;padding-right:6px!important}
+.tot-ok{color:var(--lime)}.tot-short{color:var(--red);font-weight:800;box-shadow:inset 0 0 0 1px rgba(251,113,133,.6);border-radius:4px}.tot-over{color:var(--cyan)}
+.badge{font-size:10px;font-weight:800;border:1px solid rgba(34,211,238,.5);color:var(--cyan);border-radius:4px;padding:0 4px}
+.badge.head{color:var(--amber);border-color:rgba(251,191,36,.6)}
+.nm{display:flex;align-items:center;gap:4px;justify-content:space-between}
+.nm b{overflow:hidden;text-overflow:ellipsis}
+.nm .ed{opacity:0;border:none;background:none;cursor:pointer;font-size:12px;transition:.15s}
+.s2:hover .ed{opacity:1}
+.nm-in{width:118px!important;padding:3px 5px!important}
+.credit{display:flex;justify-content:flex-end;padding:6px 16px 70px}
+.credit span{font-size:12px;font-weight:700;letter-spacing:.4px;color:#fff;padding:5px 14px;border-radius:999px;border:1px solid rgba(232,121,249,.55);background:linear-gradient(135deg,rgba(34,211,238,.12),rgba(232,121,249,.14));box-shadow:0 0 16px rgba(232,121,249,.35);text-shadow:0 0 10px rgba(232,121,249,.8)}
+footer.legend{position:fixed;bottom:0;left:0;right:0;padding:8px 16px;background:rgba(8,11,28,.95);border-top:1px solid var(--line);display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--dim);align-items:center;z-index:15}
+footer.legend .dot{width:10px;height:10px;border-radius:3px;display:inline-block;margin-right:4px;vertical-align:middle;box-shadow:0 0 8px currentColor}
+.scrim{position:fixed;inset:0;background:rgba(2,3,10,.6);opacity:0;pointer-events:none;transition:.25s;z-index:40}
+.scrim.on{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;right:-560px;width:540px;max-width:100%;height:100vh;background:rgba(10,13,32,.97);border-left:1px solid var(--line);box-shadow:-20px 0 60px rgba(34,211,238,.15);transition:right .3s cubic-bezier(.2,.8,.2,1);z-index:50;display:flex;flex-direction:column}
+.drawer.on{right:0}
+.dh{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+.dh h3{font-size:15px;color:#fff;text-shadow:0 0 10px rgba(232,121,249,.7)}
+.db{padding:14px 18px;overflow:auto;flex:1}
+.sec{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px;background:rgba(5,8,22,.5)}
+.sec h4{font-size:13px;color:var(--cyan);margin-bottom:8px;text-shadow:0 0 8px rgba(34,211,238,.6)}
+.sec table{width:100%;border-collapse:collapse;font-size:12px}
+.sec td,.sec th{padding:4px 3px;border-bottom:1px solid rgba(34,211,238,.08);text-align:left}
+.sec th{color:var(--dim);font-weight:600;font-size:11px}
+.sec input[type=text]{width:100%}
+.sec input[type=number]{width:62px}
+.row{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+.row>label:first-child{min-width:110px;color:var(--dim)}
+.rule{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.rule span{flex:1;min-width:200px}
+.tog{display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+.tog input{appearance:none;width:36px;height:20px;border-radius:999px;background:rgba(124,141,181,.3);position:relative;cursor:pointer;transition:.25s;border:none;padding:0}
+.tog input::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.25s}
+.tog input:checked{background:linear-gradient(90deg,var(--cyan),var(--lime));box-shadow:0 0 12px rgba(163,230,53,.55)}
+.tog input:checked::after{left:18px}
+.wdchip{padding:5px 10px;border-radius:8px;border:1px solid var(--line);cursor:pointer;font-size:12px;user-select:none}
+.wdchip.on{color:var(--cyan);border-color:var(--cyan);box-shadow:0 0 10px rgba(34,211,238,.4)}
+.df{padding:12px 18px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end}
+.toast{position:fixed;right:18px;bottom:60px;max-width:520px;white-space:pre-line;background:linear-gradient(135deg,rgba(34,211,238,.22),rgba(232,121,249,.2)),#0D1330;border:1px solid rgba(34,211,238,.6);padding:10px 14px;border-radius:10px;color:#fff;box-shadow:0 0 20px rgba(34,211,238,.4);opacity:0;transform:translateY(8px);transition:.3s;z-index:60;pointer-events:none}
+.toast.on{opacity:1;transform:none}
+.toast.ok{border-color:rgba(163,230,53,.7);box-shadow:0 0 20px rgba(163,230,53,.45)}
+.toast.warn{border-color:rgba(251,113,133,.7);box-shadow:0 0 20px rgba(251,113,133,.45)}
+.hint{font-size:11px;color:var(--dim)}
+.colorin{width:30px;height:24px;padding:0;border:none;background:none}
+@media print{
+  header,.stats,footer.legend,.toast,.drawer,.scrim,.ed{display:none!important}
+  body{background:#fff;color:#000}
+  .wrap{max-height:none;overflow:visible;padding:0}
+  .grid th,.grid td,.grid tbody td{background:#fff!important;color:#000!important;border-color:#999!important;font-size:9px}
+  .cell{box-shadow:none!important;background:none!important;color:#000!important;border:none!important}
+  .grid td.s1,.grid td.s2,.grid td.s3,.grid th{position:static}
+  .credit{padding:4px 0}.credit span{color:#000;text-shadow:none;box-shadow:none;border-color:#999;background:none}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">🏥 ระบบจัดตารางเวร AI<small id="orgLine">กฎเหล็ก SSS</small></div>
+  <button class="pill" onclick="openDrawer()" title="แก้ชื่อหน่วยงาน">🏨 <span id="wardName"></span></button>
+  <div class="grp">
+    <button class="pill" onclick="shiftMonth(-1)" title="เดือนก่อน">‹</button>
+    <span class="nav-month" id="monthLbl"></span>
+    <button class="pill" onclick="shiftMonth(1)" title="เดือนถัดไป">›</button>
+  </div>
+  <label class="pill" title="วันทำการต่อคนในเดือนนี้ (รวมวันลา)">🎯 เป้าวันทำการ <input type="number" id="targetDays" min="0" max="31" style="width:56px" onchange="setTargetManual(this.value)"> วัน</label>
+  <select id="profileSel" onchange="setProfile(this.value)" title="รูปแบบเวร">
+    <option value="gov">รัฐ · เวร 8 ชม.</option>
+    <option value="priv">เอกชน · เวร 12 ชม.</option>
+    <option value="custom">กำหนดเอง</option>
+  </select>
+  <span class="sep"></span>
+  <button class="btn gold" id="genBtn" onclick="regen()">🤖 AI สร้างตาราง</button>
+  <button class="btn ghost" onclick="regen({fresh:true})" title="จัดใหม่ทั้งหมด ไม่ต่อยอดจากตารางเดิม (ช่องที่ล็อกยังอยู่)">🎲 จัดแบบใหม่</button>
+  <button class="btn ghost" id="lockBtn" onclick="toggleLockMode()" title="เปิดแล้วคลิกช่องเพื่อล็อก/ปลดล็อก (หรือคลิกขวาที่ช่องได้ทันที)">🔒 ล็อกช่อง</button>
+  <button class="btn ghost" onclick="lockAllFilled()" title="ล็อกทุกช่องที่มีเวรอยู่ตอนนี้">🔐 ล็อกที่จัดแล้ว</button>
+  <button class="btn ghost" onclick="unlockAll()" title="ปลดล็อกทุกช่อง">🔓</button>
+  <button class="btn danger" onclick="clearAll()" title="ล้างเวรเดือนนี้ (ช่องที่ล็อกยังอยู่)">🗑️ ล้างตาราง</button>
+  <span class="sep"></span>
+  <button class="btn ghost" onclick="openDrawer()">⚙️ ตั้งค่า</button>
+  <button class="btn green" onclick="exportExcel()">📊 Excel</button>
+  <button class="btn ghost" title="พิมพ์" onclick="window.print()">🖨️</button>
+</header>
+
+<div class="stats" id="stats"></div>
+<div class="wrap"><table class="grid" id="grid"></table></div>
+<div class="credit"><span>✨ Credit : Witsanukorn Oya</span></div>
+
+<footer class="legend" id="legend"></footer>
+
+<div class="scrim" id="scrim" onclick="closeDrawer()"></div>
+<aside class="drawer" id="drawer" aria-label="ตั้งค่า">
+  <div class="dh"><h3>⚙️ ตั้งค่าหน่วยงาน</h3><button class="btn ghost" onclick="closeDrawer()">✕</button></div>
+  <div class="db" id="drawerBody"></div>
+  <div class="df"><button class="btn" onclick="closeDrawer()">✓ เสร็จ (บันทึกอัตโนมัติ)</button></div>
+</aside>
+
+<div class="toast" id="toast"></div>
+<input type="file" id="importFile" accept=".json,application/json" style="display:none" onchange="importJSON(this)">
+
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="solver.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
