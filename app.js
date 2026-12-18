@@ -26,7 +26,7 @@ const PRESETS = {
     workWeekdays: [1,2,3,4,5],
     autoTarget: true,
     target: 20,
-    rules: { noNightToMorning:true, allowDouble:true, noDoubleTwoDays:true, maxConsec:7, minRest:0, otEnabled:true },
+    rules: { noNightToMorning:true, allowDouble:true, noDoubleTwoDays:true, maxConsec:7, minRest:0, otEnabled:true, pattern:'บ,บ,ด,ด', maxNightRun:2, spread:true },
   },
   priv: {
     shifts: [
@@ -36,7 +36,7 @@ const PRESETS = {
     workWeekdays: [1,2,3,4,5],
     autoTarget: true,
     target: 20,
-    rules: { noNightToMorning:true, allowDouble:false, noDoubleTwoDays:true, maxConsec:5, minRest:0, otEnabled:true },
+    rules: { noNightToMorning:true, allowDouble:false, noDoubleTwoDays:true, maxConsec:5, minRest:0, otEnabled:true, pattern:'', maxNightRun:2, spread:true },
   },
 };
 const DEFAULT_LEAVES = [
@@ -118,7 +118,7 @@ function load() {
   let raw = null;
   try { raw = localStorage.getItem(LS_KEY); } catch (e) {}
   if (raw) {
-    try { DB = Object.assign(freshDB(), JSON.parse(raw)); return 'loaded'; } catch (e) {}
+    try { DB = Object.assign(freshDB(), JSON.parse(raw)); if (DB.rules && DB.rules.pattern === undefined) DB.rules.pattern = DB.profile === 'gov' ? 'บ,บ,ด,ด' : ''; if (DB.rules && DB.rules.maxNightRun === undefined) DB.rules.maxNightRun = 2; if (DB.rules && DB.rules.spread === undefined) DB.rules.spread = true; return 'loaded'; } catch (e) {}
   }
   try {
     const old = localStorage.getItem(LS_OLD);
@@ -218,6 +218,8 @@ function parseT(t) {
 const shiftOf = c => DB.shifts.find(s => s.c === c);
 const leaveOf = c => DB.leaves.find(l => l.c === c);
 const isNight = s => { const { start } = parseT(s.t); return start >= 19 || start < 5; };
+const nightCodes = () => DB.shifts.filter(isNight).map(s => s.c);
+const maxNightRun = () => (DB.rules.maxNightRun === undefined ? 2 : +DB.rules.maxNightRun || 0);
 function derivedRules() {
   const R = DB.rules, S = DB.shifts.map(s => ({ ...s, ...parseT(s.t) }));
   const nights = S.filter(s => s.start >= 19 || s.start < 5 || s.start >= 24);
@@ -239,6 +241,33 @@ function derivedRules() {
     minRestHours: +R.minRest || 0,
     otEnabled: !!R.otEnabled,
   };
+}
+
+/* ชุดเวรแบบหัวหน้าหอ (เช่น ด,ด,บ,บ) */
+function patternArr() {
+  const a = String(DB.rules.pattern || '').split(/[,\s\-–]+/).map(x => x.trim()).filter(Boolean);
+  return a.length >= 2 && a.every(c => shiftOf(c)) ? a : null;
+}
+function patStats() {                      // จำนวนชุดที่ตรงแบบ / ชุดทั้งหมด ในเดือนนี้
+  const pat = patternArr(); if (!pat) return null;
+  let tot = 0, ok = 0;
+  DB.nurses.forEach(n => {
+    if (isHead(n)) return;
+    const pv = prevTail(n).r1, seq = pv.concat(row(n).r1), K = pv.length;
+    let t = 0;
+    while (t < seq.length) {
+      if (!pat.includes(seq[t])) { t++; continue; }
+      let e = t; while (e < seq.length && pat.includes(seq[e])) e++;
+      if (e > K) {
+        tot++;
+        const R = seq.slice(t, e), cut = e === seq.length;
+        const good = cut ? R.every((c, k) => k < pat.length && c === pat[k]) : (R.length === pat.length && R.every((c, k) => c === pat[k]));
+        if (good) ok++;
+      }
+      t = e;
+    }
+  });
+  return { tot, ok, pat };
 }
 
 /* ══════════════ ค่าตอบแทน (ใช้ร่วมกันทั้งหน้าจอและ Excel) ══════════════ */
@@ -359,8 +388,10 @@ function streakBad(n) {
     const out = []; if (!head && shiftOf(a)) out.push(a); if (shiftOf(b)) out.push(b); return out;
   };
   let run = 0, start = 0;
+  const NC = nightCodes(), NR = maxNightRun(); let nrun = 0;
   for (let t = 0; t < PREV_K + D; t++) {
     const L = day(t);
+    if (NR && L.some(c => NC.includes(c))) { nrun++; if (nrun > NR && t >= PREV_K) for (let x = Math.max(t - nrun + 1, PREV_K); x <= t; x++) bad.add(x - PREV_K); } else nrun = 0;
     if (!L.length) { run = 0; start = t + 1; continue; }
     run += L.length;
     if (max && run > max && t >= PREV_K) for (let x = Math.max(start, PREV_K); x <= t; x++) bad.add(x - PREV_K);
@@ -480,6 +511,7 @@ function renderStats() {
     <span class="stat s-lime">📅 วันทำการเดือนนี้<b>${workDaysInMonth()}</b>/${D}</span>
     ${DB.shifts.map(s => `<span class="stat" style="color:${s.col};border-color:${s.col}88">${esc(s.n)}/วัน<b>${s.tgt}</b></span>`).join('')}
     ${short ? `<span class="stat s-red">⚠️ วันขาดเวร<b>${short}</b></span><button class="btn danger mini" style="padding:5px 10px" onclick="openDiagnose()">🔍 ทำไมยังไม่ครบ?</button>` : `<span class="stat s-lime">✅ ครบทุกวัน</span>`}
+    ${(() => { const ps = patStats(); return ps && ps.tot ? `<span class="stat ${ps.ok === ps.tot ? 's-lime' : 's-cyan'}" title="ชุดเวรที่เรียงตามแบบ ${ps.pat.join('-')}">🔁 ชุด ${ps.pat.join('-')}<b>${ps.ok}/${ps.tot}</b></span>` : ''; })()}
     ${(() => { const q = reqStats(); return q.tot ? `<span class="stat ${q.met === q.tot ? 's-lime' : 's-mag'}" title="คำขอที่ทำตามได้">📝 คำขอ<b>${q.met}/${q.tot}</b></span>` : ''; })()}
     <span class="stat s-mag">💰 OT<b>${baht(otTotal)}</b> · รวม<b>${baht(payTotal)}</b></span>
     <span class="stat s-cyan" style="margin-left:auto">🔒 ล็อก<b>${Object.keys(M().locks).length}</b> ช่อง</span>`;
@@ -594,6 +626,10 @@ function buildCfg() {
     leaves: DB.leaves.map(l => ({ c: l.c, n: l.n, pay: +l.pay || 0 })),
     nurses: DB.nurses.map(n => ({ id: n.id, name: n.name, pos: n.pos, head: isHead(n), senior: isSenior(n), noDouble: !DOUBLE_OK.includes(n.pos), target: nurseTarget(n) })),
     rules: derivedRules(),
+    pattern: patternArr(),
+    patternWeight: DB.rules.patternMode === 'flex' ? 150 : 500,
+    maxRun: maxNightRun() ? Object.fromEntries(nightCodes().map(c => [c, maxNightRun()])) : {},
+    spread: DB.rules.spread !== false,
     locks,
     prev: { r0: DB.nurses.map(n => prevTail(n).r0.slice()), r1: DB.nurses.map(n => prevTail(n).r1.slice()) },
     requests: Object.entries(M().req).map(([k, q]) => {
@@ -640,6 +676,7 @@ function regen(opts) {
       + ` · ค้นหา ${round} รอบ · คะแนน ${r.score.toLocaleString('th-TH')} (ยิ่งต่ำยิ่งดี)`
       + `\nคนขาด ${r.deficitTotal} · ผิดกฎ ${Math.round(r.hardViolations / 10000)} · OT ${r.otCountTotal} ครั้ง (${baht(r.otPayTotal)}) · ล็อก ${Object.keys(M().locks).length} ช่อง`;
     if (r.reqTotal) msg += `\n📝 คำขอทำตามได้ ${r.reqTotal - r.reqMiss}/${r.reqTotal}`;
+    { const ps = patStats(); if (ps && ps.tot) msg += `\n🔁 ชุดเวร ${ps.pat.join('-')} ตรงแบบ ${ps.ok}/${ps.tot} ชุด`; }
     if (before && best.report.score >= Math.round(before.total)) msg += '\n(ตารางเดิมดีที่สุดแล้ว · ลอง 🎲 จัดแบบใหม่ เพื่อได้รูปแบบอื่น)';
     if (!perfect) msg += '\n👉 กด 🔍 ทำไมยังไม่ครบ? ที่แถบสรุป เพื่อดูสาเหตุและทางแก้';
     if (!perfect && pre.warnings.length) msg += '\n⚠ ' + pre.warnings.join('\n⚠ ');
@@ -684,8 +721,10 @@ function showDlg(html) {
 }
 function applyFix(kind) {
   if (kind === 'streak') { DB.rules.maxConsec = (+DB.rules.maxConsec || 7) + 1; toast(`ปรับทำงานติดกันสูงสุดเป็น ${DB.rules.maxConsec} เวร`, 'ok'); }
+  if (kind === 'run') { DB.rules.maxNightRun = maxNightRun() + 1; toast(`ปรับดึกติดกันสูงสุดเป็น ${DB.rules.maxNightRun} เวร`, 'ok'); }
   if (kind === 'ot') { DB.rules.otEnabled = true; toast('เปิดใช้ OT แล้ว', 'ok'); }
   if (kind === 'double') { DB.rules.allowDouble = true; toast('อนุญาตควงเวรแล้ว', 'ok'); }
+  if (kind === 'flex') { DB.rules.patternMode = 'flex'; toast('ชุดเวร: ยืดหยุ่น (ยอมแยกชุดเพื่อให้คนครบ)', 'ok'); }
   markCustom(); closeDlg(); render(); regen();
 }
 function openDiagnose() {
@@ -707,6 +746,8 @@ function openDiagnose() {
   else sugg.push(`กำลังคนรวมพอในภาพรวม (ต้องการ ${cap.demand} · ทำได้สูงสุดราว ${cap.capacity} เวร) ปัญหาอยู่ที่การกระจายบางวันบางกะ`);
   if (okCount) sugg.push(`ยังมีคนที่ว่างและรับได้ ${okCount} ตำแหน่ง → <button class="btn gold mini" onclick="closeDlg();regen()">🤖 ให้ AI ค้นหาต่อ</button>`);
   if (tally.streak) sugg.push(`ติดกฎ "ทำงานติดกันสูงสุด ${DB.rules.maxConsec} เวร" มากที่สุด → <button class="btn mini" onclick="applyFix('streak')">ปรับเป็น ${(+DB.rules.maxConsec || 7) + 1} เวร แล้วจัดใหม่</button> <span class="hint">(ตรวจระเบียบหน่วยงานก่อน)</span>`);
+  if (tally.run) sugg.push(`ติดกฎ "ดึกติดกันไม่เกิน ${maxNightRun()} เวร" → <button class="btn mini" onclick="applyFix('run')">ปรับเป็น ${maxNightRun() + 1} เวร แล้วจัดใหม่</button> <span class="hint">(ตรวจระเบียบหน่วยงานก่อน)</span>`);
+  if (patternArr() && DB.rules.patternMode !== 'flex') sugg.push(`ชุดเวร ${patternArr().join('-')} แบบเคร่งทำให้จัดยากขึ้น → <button class="btn mini" onclick="applyFix('flex')">เปลี่ยนเป็นยืดหยุ่น แล้วจัดใหม่</button> <span class="hint">(ชุดเวรจะแยกบ้างเพื่อให้คนครบ)</span>`);
   if (tally.otOff) sugg.push(`OT ปิดอยู่ → <button class="btn mini" onclick="applyFix('ot')">เปิด OT แล้วจัดใหม่</button>`);
   if (tally.double && !DB.rules.allowDouble) sugg.push(`ไม่อนุญาตควงเวร → <button class="btn mini" onclick="applyFix('double')">อนุญาตควงเวร (L1–L5)</button>`);
   if (tally.pair) sugg.push('ติดกฎ "ห้ามดึกต่อเช้า" ในบางวัน → ลองสลับคนดึกวันก่อนหน้าด้วยมือ หรือใช้ OT จากคนที่ไม่ได้ลงดึก');
@@ -894,10 +935,20 @@ function renderDrawer() {
   </div>
 
   <div class="sec"><h4>🔴 กฎการจัดเวร (กฎแข็ง)</h4>
+    <div class="rule"><span>🔁 ชุดเวรแบบหัวหน้าหอ — จัดชุดนี้ก่อน แล้วเติมเวรเช้าให้ครบวันทำการ (เว้นว่าง = ไม่ใช้)</span>
+      <input type="text" value="${esc(DB.rules.pattern || '')}" placeholder="เช่น บ,บ,ด,ด" style="width:110px" onchange="setRule('pattern',this.value.trim());renderDrawer()">
+      ${DB.shifts.some(s => s.c === 'ด') && DB.shifts.some(s => s.c === 'บ') ? `<button class="btn ghost mini" onclick="setRule('pattern','ด,ด,บ,บ');renderDrawer()">ด,ด,บ,บ</button><button class="btn ghost mini" onclick="setRule('pattern','บ,บ,ด,ด');renderDrawer()">บ,บ,ด,ด</button>` : ''}
+      ${DB.shifts.some(s => s.c === 'N') ? `<button class="btn ghost mini" onclick="setRule('pattern','N,N');renderDrawer()">N,N</button>` : ''}
+      ${DB.rules.pattern && !patternArr() ? '<span class="hint" style="color:var(--amber)">รหัสไม่ตรงกับกะที่ตั้งไว้</span>' : ''}
+      ${patternArr() ? `<select onchange="setRule('patternMode',this.value)" title="เคร่ง = รักษาชุดเวรให้มากที่สุด · ยืดหยุ่น = ยอมแยกชุดเพื่อให้คนครบก่อน">
+        <option value="strict" ${DB.rules.patternMode !== 'flex' ? 'selected' : ''}>เคร่ง (แบบหัวหน้าหอ)</option>
+        <option value="flex" ${DB.rules.patternMode === 'flex' ? 'selected' : ''}>ยืดหยุ่น (คนครบก่อน)</option></select>` : ''}</div>
     <div class="rule"><span>ห้ามเวรดึก/กลางคืน ต่อเวรเช้าวันถัดไป</span><label class="tog"><input type="checkbox" ${R.noNightToMorning ? 'checked' : ''} onchange="setRule('noNightToMorning',this.checked)"></label></div>
     <div class="rule"><span>อนุญาตควงเวรในวันเดียว (เช่น ช+บ) · เฉพาะ L1–L5</span><label class="tog"><input type="checkbox" ${R.allowDouble ? 'checked' : ''} onchange="setRule('allowDouble',this.checked)"></label></div>
     <div class="rule"><span>ห้ามควงเวร 2 วันติดกัน</span><label class="tog"><input type="checkbox" ${R.noDoubleTwoDays ? 'checked' : ''} onchange="setRule('noDoubleTwoDays',this.checked)"></label></div>
     <div class="rule"><span>ทำงานติดกันสูงสุด แล้วต้องหยุด 1 วัน (นับเป็นเวร · วันควง = 2 เวร · 0 = ไม่จำกัด)</span><input type="number" min="0" value="${R.maxConsec}" onchange="setRule('maxConsec',+this.value)"> เวร</div>
+    <div class="rule"><span>🌙 ดึกติดกันสูงสุด (นับรวม OT · ต่อจากเดือนก่อน · 0 = ไม่จำกัด)</span><input type="number" min="0" value="${maxNightRun()}" onchange="setRule('maxNightRun',+this.value)"> เวร</div>
+    <div class="rule"><span>⚖️ กระจายเวร ช/บ/ด ให้สม่ำเสมอ — ไม่ให้กะเดียวกันกองติดกันหรือรวมอยู่ช่วงเดียวของเดือน และแต่ละคนได้แต่ละกะใกล้เคียงกัน</span><label class="tog"><input type="checkbox" ${R.spread !== false ? 'checked' : ''} onchange="setRule('spread',this.checked)"></label></div>
     <div class="rule"><span>พักขั้นต่ำระหว่างเวร (0 = ปิด)</span><input type="number" min="0" value="${R.minRest}" onchange="setRule('minRest',+this.value)"> ชม.</div>
     <div class="rule"><span>เปิดใช้ OT (แถวบน) · ส่วนที่วันทำการไม่พอ AI จะเติมเป็น OT</span><label class="tog"><input type="checkbox" ${R.otEnabled ? 'checked' : ''} onchange="setRule('otEnabled',this.checked)"></label></div>
   </div>
@@ -1070,7 +1121,7 @@ function exportExcel() {
     ['กฎ', 'ค่า'],
     ['ห้ามดึกต่อเช้า', R.noNightToMorning ? 'ใช่' : 'ไม่'], ['อนุญาตควงเวร (L1–L5)', R.allowDouble ? 'ใช่' : 'ไม่'],
     ['ห้ามควง 2 วันติด', R.noDoubleTwoDays ? 'ใช่' : 'ไม่'], ['ทำงานติดกันสูงสุด (เวร, วันควง = 2)', R.maxConsec || 'ไม่จำกัด'],
-    ['พักขั้นต่ำ (ชม.)', R.minRest || 'ปิด'], ['เปิด OT', R.otEnabled ? 'ใช่' : 'ไม่'],
+    ['ดึกติดกันสูงสุด (รวม OT)', maxNightRun() || 'ไม่จำกัด'], ['กระจายเวร ช/บ/ด', R.spread !== false ? 'ใช่' : 'ไม่'], ['พักขั้นต่ำ (ชม.)', R.minRest || 'ปิด'], ['เปิด OT', R.otEnabled ? 'ใช่' : 'ไม่'],
     ['ระดับอาวุโสตั้งแต่', DB.seniorLevel], [], ['', credit]];
   const ws4 = XLSX.utils.aoa_to_sheet(a4);
   ws4['!cols'] = [{ wch: 24 }, { wch: 22 }, { wch: 14 }, { wch: 8 }, { wch: 8 }, { wch: 12 }, { wch: 12 }, { wch: 10 }];
