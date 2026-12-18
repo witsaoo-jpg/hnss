@@ -734,6 +734,20 @@ function renderDrawer() {
     <div class="row"><label>เป้าเฉพาะเดือนนี้</label><input type="number" min="0" max="31" placeholder="${DB.autoTarget ? workDaysInMonth() : DB.defaultTarget}" value="${mo.target ?? ''}" onchange="setTargetManual(this.value)"> <span class="hint">เว้นว่าง = ใช้ค่าตั้งต้น</span></div>
   </div>
 
+  ${typeof excelCfg === 'function' ? (() => { const X = excelCfg(); return `
+  <div class="sec"><h4>📄 แบบฟอร์ม Excel</h4>
+    <div class="row"><label>หัวเรื่อง</label><input type="text" style="flex:1" value="${esc(X.title)}" onchange="DB.excel.title=this.value;save()"></div>
+    <div class="row"><label>ฟอนต์</label><select onchange="DB.excel.font=this.value;save()">${['TH Sarabun New','TH SarabunPSK','Angsana New','Sarabun','Tahoma'].map(f => `<option ${f === X.font ? 'selected' : ''}>${f}</option>`).join('')}</select>
+      <label class="tog" style="margin-left:8px"><input type="checkbox" ${X.color ? 'checked' : ''} onchange="DB.excel.color=this.checked;save()"> ใส่สีตามกะ</label></div>
+    <p class="hint" style="margin-bottom:6px">ช่องลงชื่อท้ายตาราง (เว้นว่างทั้งแถวเพื่อไม่แสดง)</p>
+    <table><tr><th>ตำแหน่ง</th><th>ชื่อ (ไม่ใส่ก็ได้)</th></tr>
+    ${[0, 1, 2].map(k => { const sg = X.signers[k] || { label: '', name: '' }; return `<tr>
+      <td><input type="text" value="${esc(sg.label)}" onchange="(DB.excel.signers[${k}]=DB.excel.signers[${k}]||{label:'',name:''}).label=this.value;save()"></td>
+      <td><input type="text" value="${esc(sg.name)}" onchange="(DB.excel.signers[${k}]=DB.excel.signers[${k}]||{label:'',name:''}).name=this.value;save()"></td></tr>`; }).join('')}
+    </table>
+    <p class="hint" style="margin-top:6px">ไฟล์ตั้งค่าพิมพ์ A4 แนวนอน 1 หน้าไว้แล้ว · สูตร Excel คำนวณใหม่เมื่อแก้เวรในไฟล์</p>
+  </div>`; })() : ''}
+
   <div class="sec"><h4>💾 สำรอง / นำเข้า</h4>
     <p class="hint" style="margin-bottom:8px">ข้อมูลอยู่ในเบราว์เซอร์เครื่องนี้เท่านั้น ถ้าล้างประวัติ/แคช ข้อมูลจะหาย ควรสำรองเป็นไฟล์เป็นระยะ</p>
     <div class="row">
@@ -765,7 +779,7 @@ function importJSON(inp) {
       if (o.v !== 2 || !Array.isArray(o.shifts)) throw new Error('ไม่ใช่ไฟล์ของโปรแกรมนี้');
       const tmpl = !o.nurses || !o.nurses.length;
       if (!confirm(tmpl ? 'นำเข้าแม่แบบ (กะ กฎ อัตรา)? รายชื่อและตารางเดิมยังอยู่' : 'นำเข้าข้อมูลทั้งหมด? ข้อมูลปัจจุบันจะถูกแทนที่')) return;
-      if (tmpl) { ['org','profile','shifts','leaves','rules','seniorLevel','workWeekdays','autoTarget','defaultTarget'].forEach(k => { if (k in o) DB[k] = o[k]; }); }
+      if (tmpl) { ['org','profile','shifts','leaves','rules','seniorLevel','workWeekdays','autoTarget','defaultTarget','useThaiHolidays','headShift','excel'].forEach(k => { if (k in o) DB[k] = o[k]; }); }
       else DB = Object.assign(freshDB(), o);
       render(); renderDrawer(); toast('✅ นำเข้าเรียบร้อย', 'ok');
     } catch (e) { toast('❌ นำเข้าไม่ได้: ' + e.message, 'warn', 5000); }

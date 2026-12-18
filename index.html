@@ -71,7 +71,9 @@ table.grid{border-collapse:separate;border-spacing:0;font-size:11px;min-width:14
 .nm .ed{opacity:0;border:none;background:none;cursor:pointer;font-size:12px;transition:.15s}
 .s2:hover .ed{opacity:1}
 .nm-in{width:118px!important;padding:3px 5px!important}
-.credit{display:flex;justify-content:flex-end;padding:6px 16px 70px}
+.credit{display:flex;justify-content:flex-end;gap:8px;padding:6px 16px 70px}
+.credit .visits{border-color:rgba(34,211,238,.55);box-shadow:0 0 16px rgba(34,211,238,.35);text-shadow:0 0 10px rgba(34,211,238,.8)}
+.credit .visits b{color:var(--cyan)}
 .credit span{font-size:12px;font-weight:700;letter-spacing:.4px;color:#fff;padding:5px 14px;border-radius:999px;border:1px solid rgba(232,121,249,.55);background:linear-gradient(135deg,rgba(34,211,238,.12),rgba(232,121,249,.14));box-shadow:0 0 16px rgba(232,121,249,.35);text-shadow:0 0 10px rgba(232,121,249,.8)}
 footer.legend{position:fixed;bottom:0;left:0;right:0;padding:8px 16px;background:rgba(8,11,28,.95);border-top:1px solid var(--line);display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--dim);align-items:center;z-index:15}
 footer.legend .dot{width:10px;height:10px;border-radius:3px;display:inline-block;margin-right:4px;vertical-align:middle;box-shadow:0 0 8px currentColor}
@@ -149,7 +151,7 @@ footer.legend .dot{width:10px;height:10px;border-radius:3px;display:inline-block
 
 <div class="stats" id="stats"></div>
 <div class="wrap"><table class="grid" id="grid"></table></div>
-<div class="credit"><span>✨ Credit : Witsanukorn Oya</span></div>
+<div class="credit"><span id="visitChip" class="visits" style="display:none">👀 เข้าใช้แล้ว <b id="visitNum">–</b> ครั้ง</span><span>✨ Credit : Witsanukorn Oya</span></div>
 
 <footer class="legend" id="legend"></footer>
 
@@ -165,6 +167,32 @@ footer.legend .dot{width:10px;height:10px;border-radius:3px;display:inline-block
 
 <script src="vendor/xlsx.full.min.js"></script>
 <script src="solver.js"></script>
+<script src="vendor/exceljs.min.js"></script>
 <script src="app.js"></script>
+<script src="export-excel.js"></script>
+<!--
+  ตัวนับผู้เข้าใช้ (GoatCounter · ไม่ใช้คุกกี้ · ไม่ส่งข้อมูลตารางเวร/รายชื่อ)
+  วิธีเปิด: สมัครที่ https://www.goatcounter.com แล้วใส่ชื่อ site code ในตัวแปรด้านล่าง
+  และเปิด Settings → "Allow adding visitor counts on your website"
+  เว้นว่าง = ปิดตัวนับ (ไม่โหลดสคริปต์ภายนอกใดๆ)
+-->
+<script>
+(function () {
+  const GC_CODE = '';                       // ← ใส่ site code ของคุณ เช่น 'hnss'
+  if (!GC_CODE || location.protocol === 'file:') return;   // เปิดไฟล์ในเครื่องจะไม่นับ
+  const base = `https://${GC_CODE}.goatcounter.com`;
+  const s = document.createElement('script');
+  s.async = true; s.src = 'https://gc.zgo.at/count.js';
+  s.setAttribute('data-goatcounter', base + '/count');
+  document.body.appendChild(s);
+  setTimeout(() => {
+    fetch(base + '/counter/TOTAL.json').then(r => r.ok ? r.json() : null).then(j => {
+      if (!j || !j.count) return;
+      document.getElementById('visitNum').textContent = j.count;
+      document.getElementById('visitChip').style.display = '';
+    }).catch(() => {});
+  }, 1500);
+})();
+</script>
 </body>
 </html>
