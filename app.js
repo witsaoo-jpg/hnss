@@ -753,7 +753,8 @@ function renderDrawer() {
     <div class="row">
       <button class="btn" onclick="exportJSON(false)">⬇️ สำรองทั้งหมด (.json)</button>
       <button class="btn ghost" onclick="exportJSON(true)" title="ไม่มีชื่อบุคลากรและตารางเวร">⬇️ แชร์เป็นแม่แบบ</button>
-      <button class="btn ghost" onclick="document.getElementById('importFile').click()">⬆️ นำเข้า</button>
+      <button class="btn ghost" onclick="document.getElementById('importFile').click()" title="ไฟล์สำรอง/แม่แบบ .json ของโปรแกรมนี้">⬆️ นำเข้า .json</button>
+      ${typeof openImportExcel === 'function' ? `<button class="btn gold" onclick="openImportExcel()" title="ดึงรายชื่อและตารางเวรจากไฟล์ Excel ที่หอใช้อยู่เดิม">📥 นำเข้าตารางจาก Excel</button>` : ''}
       <button class="btn danger" onclick="resetAll()">♻️ เริ่มใหม่</button>
     </div>
   </div>`;
@@ -772,13 +773,14 @@ function exportJSON(template) {
 }
 function importJSON(inp) {
   const f = inp.files[0]; if (!f) return;
+  if (!/\.json$/i.test(f.name)) { toast('⚠️ ปุ่มนี้นำเข้าได้เฉพาะไฟล์สำรอง .json ของโปรแกรมนี้ (ไม่ใช่ไฟล์ Excel)', 'warn', 6000); inp.value = ''; return; }
   const rd = new FileReader();
   rd.onload = () => {
     try {
       const o = JSON.parse(rd.result);
       if (o.v !== 2 || !Array.isArray(o.shifts)) throw new Error('ไม่ใช่ไฟล์ของโปรแกรมนี้');
       const tmpl = !o.nurses || !o.nurses.length;
-      if (!confirm(tmpl ? 'นำเข้าแม่แบบ (กะ กฎ อัตรา)? รายชื่อและตารางเดิมยังอยู่' : 'นำเข้าข้อมูลทั้งหมด? ข้อมูลปัจจุบันจะถูกแทนที่')) return;
+      if (!confirm(tmpl ? 'นำเข้าแม่แบบ (กะ กฎ อัตรา)? รายชื่อและตารางเดิมยังอยู่' : 'นำเข้าข้อมูลทั้งหมด? ข้อมูลปัจจุบันจะถูกแทนที่')) { inp.value = ''; return; }
       if (tmpl) { ['org','profile','shifts','leaves','rules','seniorLevel','workWeekdays','autoTarget','defaultTarget','useThaiHolidays','headShift','excel'].forEach(k => { if (k in o) DB[k] = o[k]; }); }
       else DB = Object.assign(freshDB(), o);
       render(); renderDrawer(); toast('✅ นำเข้าเรียบร้อย', 'ok');
