@@ -104,7 +104,8 @@ function freshDB() {
 }
 let DB = freshDB();
 let lockMode = false, reqMode = false, BUSY = false, RUN = 0, editingId = null, saveTimer = null;
-const PREV_K = 7;            // จำนวนวันท้ายเดือนก่อนที่แสดงและใช้ตรวจกฎข้ามเดือน
+const PREV_K = 7;            // จำนวนวันท้ายเดือนก่อนที่ใช้ตรวจกฎข้ามเดือน (เบื้องหลัง)
+const PREV_SHOW = 1;         // แสดงบนตารางเฉพาะวันสุดท้ายของเดือนก่อน
 
 function save() {
   clearTimeout(saveTimer);
@@ -389,8 +390,9 @@ function render() {
 
   let h = `<thead><tr><th class="s1">#</th><th class="s2">ชื่อ-สกุล</th><th class="s3">ระดับ</th>`;
   if (showPrev) pd.forEach((d, k) => {
+    if (k < PREV_K - PREV_SHOW) return;
     const wd = new Date(pYM.y, pYM.m, d).getDay();
-    h += `<th class="prevh ${k === PREV_K - 1 ? 'prevend' : ''}" ${k === 0 ? `onclick="resetPrev()" title="เวรปลายเดือน${MONTHS_TH[pYM.m]} (ใช้ตรวจกฎข้ามเดือน · แก้ได้ถ้ามีการแลกเวร) · คลิกที่นี่เพื่อดึงจากตารางเดือนก่อนใหม่"` : `title="เดือน${MONTHS_TH[pYM.m]}"`}>${k === 0 ? '↺' : ''}${d}<span class="wd">${WD[wd]}</span></th>`;
+    h += `<th class="prevh ${k === PREV_K - 1 ? 'prevend' : ''}" ${k === PREV_K - PREV_SHOW ? `onclick="resetPrev()" title="เวรวันสุดท้ายของเดือน${MONTHS_TH[pYM.m]} (ใช้ตรวจกฎข้ามเดือน · คลิกช่องเพื่อแก้ถ้ามีการแลกเวร) · คลิกหัวคอลัมน์นี้เพื่อดึงจากตารางเดือนก่อนใหม่"` : ''}>${k === PREV_K - PREV_SHOW ? '↺' : ''}${d}<span class="wd">${WD[wd]}</span></th>`;
   });
   for (let d = 1; d <= D; d++) {
     const wd = new Date(DB.cur.y, DB.cur.m, d).getDay();
@@ -407,7 +409,7 @@ function render() {
     const col = NURSE_COLORS[i % NURSE_COLORS.length];
     b += `<tr><td class="s1" rowspan="2" style="color:${col};border-left:3px solid ${col}">${i + 1}</td>${nameCell(n)}`;
     const pv = prevTail(n), pe = prevEdited(n);
-    if (showPrev) for (let k = 0; k < PREV_K; k++) b += prevCellHTML(n, 0, k, pv.r0[k], pe);
+    if (showPrev) for (let k = PREV_K - PREV_SHOW; k < PREV_K; k++) b += prevCellHTML(n, 0, k, pv.r0[k], pe);
     for (let d = 0; d < D; d++) {
       if (head) { b += `<td class="lockrow" title="หนต. ไม่มีแถว OT">🔒</td>`; continue; }
       b += cellHTML(n, 0, d, r.r0[d]);
@@ -417,7 +419,7 @@ function render() {
     b += `<td rowspan="2">${t.paidCnt || '–'}</td><td rowspan="2" class="money">${baht(t.mainPay)}</td>`;
     b += `<td rowspan="2">${head ? 'N/A' : (t.otCnt || '–')}</td><td rowspan="2" class="money">${head ? '–' : baht(t.otPay)}</td>`;
     b += `<td rowspan="2" class="money" style="color:var(--lime);text-shadow:0 0 8px rgba(163,230,53,.6)">${baht(t.total)}</td></tr><tr>`;
-    if (showPrev) for (let k = 0; k < PREV_K; k++) b += prevCellHTML(n, 1, k, pv.r1[k], pe);
+    if (showPrev) for (let k = PREV_K - PREV_SHOW; k < PREV_K; k++) b += prevCellHTML(n, 1, k, pv.r1[k], pe);
     for (let d = 0; d < D; d++) b += cellHTML(n, 1, d, r.r1[d]);
     b += `</tr>`;
   });
@@ -425,7 +427,7 @@ function render() {
 
   let f = '<tfoot>';
   DB.shifts.forEach(s => {
-    f += `<tr><td colspan="3" class="s1">รวม ${esc(s.n)} (${esc(s.c)}) เป้า ${s.tgt}${s.minSenior > 0 ? ` · อาวุโส ≥${s.minSenior}` : ''}</td>${showPrev ? `<td colspan="${PREV_K}" class="prevf"></td>` : ''}`;
+    f += `<tr><td colspan="3" class="s1">รวม ${esc(s.n)} (${esc(s.c)}) เป้า ${s.tgt}${s.minSenior > 0 ? ` · อาวุโส ≥${s.minSenior}` : ''}</td>${showPrev ? `<td colspan="${PREV_SHOW}" class="prevf"></td>` : ''}`;
     for (let d = 0; d < D; d++) {
       const v = dayCount(d, s.c);
       const senOk = !(s.minSenior > 0) || seniorCount(d, s.c) >= s.minSenior;
@@ -901,8 +903,8 @@ function renderDrawer() {
   </div>
 
   <div class="sec"><h4>🔗 ต่อเนื่องข้ามเดือน</h4>
-    <div class="rule"><span>แสดงเวร ${PREV_K} วันสุดท้ายของเดือนก่อน (ใช้ตรวจ ดึกต่อเช้า · ทำงานติดกัน · ควง 2 วันติด ข้ามรอยต่อเดือน)</span><label class="tog"><input type="checkbox" ${DB.showPrev !== false ? 'checked' : ''} onchange="DB.showPrev=this.checked;render()"></label></div>
-    <p class="hint">ระบบดึงจากตารางเดือนก่อนให้อัตโนมัติ ถ้ามีการแลกเวรจริง คลิกช่องสีเทาด้านซ้ายของวันที่ 1 เพื่อแก้ให้ตรงกับที่ทำงานจริง · คลิก ↺ ที่หัวคอลัมน์เพื่อดึงใหม่ · AI ใช้ข้อมูลนี้เสมอแม้ซ่อนไว้</p>
+    <div class="rule"><span>แสดงเวรวันสุดท้ายของเดือนก่อน (ใช้ตรวจ ดึกต่อเช้า · ทำงานติดกัน · ควง 2 วันติด ข้ามรอยต่อเดือน)</span><label class="tog"><input type="checkbox" ${DB.showPrev !== false ? 'checked' : ''} onchange="DB.showPrev=this.checked;render()"></label></div>
+    <p class="hint">ระบบดึงจากตารางเดือนก่อนให้อัตโนมัติ ถ้ามีการแลกเวรจริง คลิกช่องสีเทาด้านซ้ายของวันที่ 1 เพื่อแก้ให้ตรงกับที่ทำงานจริง · การนับทำงานติดกันใช้ข้อมูล ${PREV_K} วันท้ายเดือนก่อนจากตารางเดือนก่อนเบื้องหลัง · คลิก ↺ ที่หัวคอลัมน์เพื่อดึงใหม่ · AI ใช้ข้อมูลนี้เสมอแม้ซ่อนไว้</p>
   </div>
 
   <div class="sec"><h4>📅 วันทำการ · เป้าวันทำการ</h4>
@@ -915,8 +917,10 @@ function renderDrawer() {
     <div class="row"><label>เป้าเฉพาะเดือนนี้</label><input type="number" min="0" max="31" placeholder="${DB.autoTarget ? workDaysInMonth() : DB.defaultTarget}" value="${mo.target ?? ''}" onchange="setTargetManual(this.value)"> <span class="hint">เว้นว่าง = ใช้ค่าตั้งต้น</span></div>
   </div>
 
+  ${typeof formDrawerHTML === 'function' ? formDrawerHTML() : ''}
+
   ${typeof excelCfg === 'function' ? (() => { const X = excelCfg(); return `
-  <div class="sec"><h4>📄 แบบฟอร์ม Excel</h4>
+  <div class="sec"><h4>📄 แบบฟอร์มมาตรฐานของโปรแกรม</h4>${DB.form && DB.form.use ? '<p class="hint" style="color:var(--amber)">ตอนนี้ใช้แบบฟอร์มของหน่วยงานอยู่ ส่วนนี้ใช้เมื่อปิดฟอร์มของหน่วยงาน</p>' : ''}
     <div class="row"><label>หัวเรื่อง</label><input type="text" style="flex:1" value="${esc(X.title)}" onchange="DB.excel.title=this.value;save()"></div>
     <div class="row"><label>ฟอนต์</label><select onchange="DB.excel.font=this.value;save()">${['TH Sarabun New','TH SarabunPSK','Angsana New','Sarabun','Tahoma'].map(f => `<option ${f === X.font ? 'selected' : ''}>${f}</option>`).join('')}</select>
       <label class="tog" style="margin-left:8px"><input type="checkbox" ${X.color ? 'checked' : ''} onchange="DB.excel.color=this.checked;save()"> ใส่สีตามกะ</label></div>
