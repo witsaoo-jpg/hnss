@@ -628,6 +628,7 @@ function buildCfg() {
     rules: derivedRules(),
     pattern: patternArr(),
     patternWeight: DB.rules.patternMode === 'flex' ? 150 : 500,
+    patternStrict: DB.rules.patternMode !== 'flex',
     maxRun: maxNightRun() ? Object.fromEntries(nightCodes().map(c => [c, maxNightRun()])) : {},
     spread: DB.rules.spread !== false,
     locks,
@@ -663,7 +664,8 @@ function regen(opts) {
   if (!DB.shifts.length) { toast('⚠️ ยังไม่มีกะเวร ตั้งค่าก่อน', 'warn'); return; }
   BUSY = true; STOP = false;
   const cfg0 = buildCfg(), pre = Solver.precheck(cfg0);
-  const maxRounds = opts.rounds || 12, iters = opts.iters || 120000;
+  const maxRounds = opts.rounds || 10, iters = opts.iters || 1000000;
+  const evOf = r => ({ hard: r.hardViolations, deficit: r.deficitTotal, total: r.score });
   let round = 0, stale = 0, best = null, fresh = !!opts.fresh || !hasSchedule();
   const before = fresh ? null : scoreNow();
   const apply = out => { DB.nurses.forEach((n, i) => { M().sched[n.id] = { r0: out.schedule.r0[i].slice(), r1: out.schedule.r1[i].slice() }; }); };
@@ -677,7 +679,7 @@ function regen(opts) {
       + `\nคนขาด ${r.deficitTotal} · ผิดกฎ ${Math.round(r.hardViolations / 10000)} · OT ${r.otCountTotal} ครั้ง (${baht(r.otPayTotal)}) · ล็อก ${Object.keys(M().locks).length} ช่อง`;
     if (r.reqTotal) msg += `\n📝 คำขอทำตามได้ ${r.reqTotal - r.reqMiss}/${r.reqTotal}`;
     { const ps = patStats(); if (ps && ps.tot) msg += `\n🔁 ชุดเวร ${ps.pat.join('-')} ตรงแบบ ${ps.ok}/${ps.tot} ชุด`; }
-    if (before && best.report.score >= Math.round(before.total)) msg += '\n(ตารางเดิมดีที่สุดแล้ว · ลอง 🎲 จัดแบบใหม่ เพื่อได้รูปแบบอื่น)';
+    if (before && !Solver.better(evOf(best.report), before)) msg += '\n(ตารางเดิมดีที่สุดแล้ว · ลอง 🎲 จัดแบบใหม่ เพื่อได้รูปแบบอื่น)';
     if (!perfect) msg += '\n👉 กด 🔍 ทำไมยังไม่ครบ? ที่แถบสรุป เพื่อดูสาเหตุและทางแก้';
     if (!perfect && pre.warnings.length) msg += '\n⚠ ' + pre.warnings.join('\n⚠ ');
     toast(msg, perfect ? 'ok' : 'warn', perfect ? 5000 : 8000);
@@ -689,9 +691,10 @@ function regen(opts) {
       const cfg = buildCfg();
       RUN++; cfg.seed = 7 + RUN * 101 + (Date.now() % 997);
       const init = (fresh && round === 1) ? null : { r0: DB.nurses.map(n => row(n).r0), r1: DB.nurses.map(n => row(n).r1) };
-      const out = Solver.generateSchedule(cfg, { iters, init });
-      if (!best || out.report.score < best.report.score) {
-        const gain = best ? best.report.score - out.report.score : Infinity;
+      // สลับวิธีค้นหา: รอบคี่เน้นคนครบก่อน · รอบคู่เน้นชุดเวรก่อน แล้วเลือกผลที่ คนครบ > ชุดเวร/การกระจาย
+      const out = Solver.generateSchedule(cfg, { iters, init, strategy: round % 2 ? 'cover' : 'pattern' });
+      if (!best || Solver.better(evOf(out.report), evOf(best.report))) {
+        const gain = !best || out.report.hardViolations < best.report.hardViolations || out.report.deficitTotal < best.report.deficitTotal ? Infinity : best.report.score - out.report.score;
         best = out; apply(out); render();
         stale = gain < 50 ? stale + 1 : 0;
       } else stale++;
