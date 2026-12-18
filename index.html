@@ -59,6 +59,19 @@ table.grid{border-collapse:separate;border-spacing:0;font-size:11px;min-width:14
 .cell:hover{transform:scale(1.18);box-shadow:0 0 10px currentColor}
 .cell.lk{outline:1.5px dashed #fff;outline-offset:1px}
 .z{color:#334155;font-weight:700}
+.grid th.prevh{background:#080B1D;color:var(--dim);font-size:10px;cursor:pointer;min-width:24px}
+.grid td.prevc{background:rgba(124,141,181,.07)!important;cursor:pointer;opacity:.8}
+.grid td.prevc .cell{min-width:20px;height:17px;font-size:10px;background:none!important;box-shadow:none!important}
+.grid td.pedit{background:rgba(251,191,36,.1)!important;opacity:1}
+.grid .prevend{border-right:2px dashed rgba(251,191,36,.55)!important}
+.grid td.prevf{background:#0B1030}
+.grid td.hasrq{position:relative}
+.rq{position:absolute;top:0;right:0;font-style:normal;font-size:8px;font-weight:800;padding:0 2px;border-radius:4px;line-height:11px;z-index:3;pointer-events:none}
+.rq.ok{background:#14532d;color:#bbf7d0}
+.rq.no{background:#9f1239;color:#fff;box-shadow:0 0 6px rgba(251,113,133,.9)}
+.dlg{position:fixed;inset:0;z-index:70;background:rgba(2,3,10,.72);display:flex;align-items:center;justify-content:center;padding:16px}
+.dlg .sec{background:#0A0D20;max-width:760px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 0 40px rgba(34,211,238,.25)}
+.chipr{display:inline-block;margin:1px 3px 1px 0;padding:1px 7px;border-radius:999px;font-size:11px;border:1px solid var(--line)}
 .grid td.bad .cell{outline:2px solid var(--red);outline-offset:1px;animation:blink 1s ease-in-out infinite}
 @keyframes blink{50%{outline-color:#fda4af;box-shadow:0 0 10px rgba(251,113,133,.8)}}
 .lockrow{background:repeating-linear-gradient(45deg,rgba(251,191,36,.08) 0 4px,rgba(251,191,36,.02) 4px 8px)!important;color:var(--amber);cursor:not-allowed;font-size:10px;opacity:.8}
@@ -139,6 +152,7 @@ footer.legend .dot{width:10px;height:10px;border-radius:3px;display:inline-block
   <span class="sep"></span>
   <button class="btn gold" id="genBtn" onclick="regen()">🤖 AI สร้างตาราง</button>
   <button class="btn ghost" onclick="regen({fresh:true})" title="จัดใหม่ทั้งหมด ไม่ต่อยอดจากตารางเดิม (ช่องที่ล็อกยังอยู่)">🎲 จัดแบบใหม่</button>
+  <button class="btn ghost" id="reqBtn" onclick="toggleReqMode()" title="ใส่คำขอรายบุคคล: ขอหยุด / ขอเวร / ไม่เอาเวร · AI จะพยายามทำตาม">📝 คำขอ</button>
   <button class="btn ghost" id="lockBtn" onclick="toggleLockMode()" title="เปิดแล้วคลิกช่องเพื่อล็อก/ปลดล็อก (หรือคลิกขวาที่ช่องได้ทันที)">🔒 ล็อกช่อง</button>
   <button class="btn ghost" onclick="lockAllFilled()" title="ล็อกทุกช่องที่มีเวรอยู่ตอนนี้">🔐 ล็อกที่จัดแล้ว</button>
   <button class="btn ghost" onclick="unlockAll()" title="ปลดล็อกทุกช่อง">🔓</button>

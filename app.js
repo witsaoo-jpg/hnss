@@ -103,7 +103,8 @@ function freshDB() {
   };
 }
 let DB = freshDB();
-let lockMode = false, BUSY = false, RUN = 0, editingId = null, saveTimer = null;
+let lockMode = false, reqMode = false, BUSY = false, RUN = 0, editingId = null, saveTimer = null;
+const PREV_K = 7;            // จำนวนวันท้ายเดือนก่อนที่แสดงและใช้ตรวจกฎข้ามเดือน
 
 function save() {
   clearTimeout(saveTimer);
@@ -160,7 +161,7 @@ const mKey = () => `${DB.cur.y}-${DB.cur.m}`;
 function monthOf(db, key) {
   if (!db.months[key]) db.months[key] = { override: {}, target: null, sched: {}, locks: {} };
   const mo = db.months[key];
-  mo.sched = mo.sched || {}; mo.locks = mo.locks || {}; mo.override = mo.override || {};
+  mo.sched = mo.sched || {}; mo.locks = mo.locks || {}; mo.override = mo.override || {}; mo.req = mo.req || {};
   if (Array.isArray(mo.holidays)) { mo.holidays.forEach(d => { mo.override[d] = true; }); delete mo.holidays; }   // ย้ายจากรุ่นก่อน
   return mo;
 }
@@ -268,21 +269,108 @@ function seniorCount(d, c) {
   return n;
 }
 
-/* วันที่ทำงานติดกันเกินกำหนด (นับเป็นเวร) → คืนชุด index วันที่ผิดกฎ */
+/* ══════════════ เวรปลายเดือนก่อน (ใช้ตรวจกฎข้ามเดือน · แก้ได้เพราะมีการแลกเวร) ══════════════ */
+function prevYM() { let { y, m } = DB.cur; m--; if (m < 0) { m = 11; y--; } return { y, m }; }
+function prevDays() {                       // วันที่ของเดือนก่อน เช่น [25..31]
+  const { y, m } = prevYM(), last = new Date(y, m + 1, 0).getDate();
+  return Array.from({ length: PREV_K }, (_, k) => last - PREV_K + 1 + k);
+}
+function prevTail(n) {
+  const mo = M();
+  if (mo.prev && mo.prev[n.id]) return mo.prev[n.id];
+  const { y, m } = prevYM(), pm = DB.months[`${y}-${m}`], src = pm && pm.sched && pm.sched[n.id];
+  const last = new Date(y, m + 1, 0).getDate();
+  const cut = a => Array.from({ length: PREV_K }, (_, k) => (a && a[last - PREV_K + k]) || '0');
+  return { r0: cut(src && src.r0), r1: cut(src && src.r1), auto: true };
+}
+function prevClick(id, r, k) {
+  const n = DB.nurses.find(x => x.id === id); if (!n || (isHead(n) && r === 0)) return;
+  const mo = M(); mo.prev = mo.prev || {};
+  const t = prevTail(n);
+  const cur = mo.prev[id] || (mo.prev[id] = { r0: t.r0.slice(), r1: t.r1.slice() });
+  const seq = ['0', ...DB.shifts.map(s => s.c), ...(r ? DB.leaves.map(l => l.c) : [])];
+  const arr = cur[r ? 'r1' : 'r0'];
+  arr[k] = seq[(seq.indexOf(arr[k]) + 1) % seq.length];
+  render();
+}
+function resetPrev() {
+  if (!M().prev || !Object.keys(M().prev).length) { toast('เวรเดือนก่อนดึงจากตารางเดือนก่อนอยู่แล้ว'); return; }
+  if (!confirm('ดึงเวรปลายเดือนก่อนจากตารางเดือนก่อนใหม่? (ที่แก้ไว้จะหาย)')) return;
+  delete M().prev; render(); toast('↺ ดึงเวรเดือนก่อนใหม่แล้ว');
+}
+const prevEdited = n => !!(M().prev && M().prev[n.id]);
+
+/* ══════════════ คำขอรายบุคคล ══════════════ */
+const reqKey = (id, d) => `${id}|${d}`;
+function reqOf(id, d) { return M().req[reqKey(id, d)] || ''; }
+function reqMet(n, d, q) {
+  const r = row(n), a = r.r0[d], b = r.r1[d];
+  if (q === 'OFF') return !shiftOf(a) && !shiftOf(b);
+  const [t, c] = q.split(':');
+  return t === 'W' ? b === c : (a !== c && b !== c);
+}
+function reqLabel(q) {
+  if (q === 'OFF') return { icon: '🏖', text: 'ขอหยุด' };
+  const [t, c] = q.split(':'), s = shiftOf(c);
+  return t === 'W' ? { icon: '♥' + c, text: `ขอเวร ${s ? s.n : c}` } : { icon: '⛔' + c, text: `ไม่เอาเวร ${s ? s.n : c}` };
+}
+function toggleReqMode() {
+  reqMode = !reqMode; if (reqMode) lockMode = false; render();
+  toast(reqMode ? '📝 โหมดคำขอ: คลิกช่องแถวเวรหลักเพื่อใส่คำขอ (ขอหยุด / ขอเวร / ไม่เอาเวร) · AI จะพยายามทำตาม' : 'ปิดโหมดคำขอ', '', 4000);
+}
+function openReqMenu(id, d, ev) {
+  const n = DB.nurses.find(x => x.id === id); if (!n) return;
+  let el = document.getElementById('reqMenu');
+  if (!el) { el = document.createElement('div'); el.id = 'reqMenu'; document.body.appendChild(el); }
+  const cur = reqOf(id, d);
+  const opt = (q, label) => `<button class="btn ${q === cur ? 'gold' : 'ghost'} mini" style="display:block;width:100%;text-align:left;margin:2px 0" onclick="setReq(${id},${d},'${q}')">${label}</button>`;
+  el.innerHTML = `<div style="font-size:11px;color:var(--dim);margin-bottom:4px">${esc(n.name)} · วันที่ ${d + 1}</div>`
+    + opt('OFF', '🏖 ขอหยุด')
+    + DB.shifts.map(s => opt('W:' + s.c, `♥ ขอเวร ${esc(s.c)} ${esc(s.n)}`)).join('')
+    + DB.shifts.map(s => opt('N:' + s.c, `⛔ ไม่เอาเวร ${esc(s.c)} ${esc(s.n)}`)).join('')
+    + (cur ? `<button class="btn danger mini" style="display:block;width:100%;margin-top:4px" onclick="setReq(${id},${d},'')">ลบคำขอ</button>` : '');
+  const x = Math.min(ev.clientX, window.innerWidth - 220), y = Math.min(ev.clientY, window.innerHeight - 40 - 34 * (DB.shifts.length * 2 + 2));
+  el.style.cssText = `position:fixed;left:${x}px;top:${Math.max(8, y)}px;z-index:80;width:210px;padding:8px;border-radius:10px;background:#0A0D20;border:1px solid var(--cyan);box-shadow:0 0 24px rgba(34,211,238,.35)`;
+  setTimeout(() => document.addEventListener('click', closeReqMenu, { once: true }), 0);
+}
+function closeReqMenu(e) { const el = document.getElementById('reqMenu'); if (el && (!e || !el.contains(e.target))) el.remove(); else if (el) document.addEventListener('click', closeReqMenu, { once: true }); }
+function setReq(id, d, q) {
+  const k = reqKey(id, d);
+  if (q) M().req[k] = q; else delete M().req[k];
+  const el = document.getElementById('reqMenu'); if (el) el.remove();
+  render();
+}
+function reqStats() {
+  let tot = 0, met = 0;
+  Object.entries(M().req).forEach(([k, q]) => {
+    const [id, d] = k.split('|').map(Number), n = DB.nurses.find(x => x.id === id);
+    if (!n || d >= DAYS()) return; tot++; if (reqMet(n, d, q)) met++;
+  });
+  return { tot, met };
+}
+
+/* วันที่ผิดกฎ (ทำงานติดกันเกิน · ดึกต่อเช้า · ควง 2 วันติด) รวมรอยต่อจากเดือนก่อน → ชุด index วัน */
 function streakBad(n) {
-  const max = +DB.rules.maxConsec || 0, bad = new Set();
-  if (!max) return bad;
-  const r = row(n), head = isHead(n);
+  const max = +DB.rules.maxConsec || 0, bad = new Set(), head = isHead(n), r = row(n), pv = prevTail(n), D = DAYS();
+  const dr = derivedRules();
+  const day = t => {                      // t < PREV_K = เดือนก่อน
+    const a = t < PREV_K ? pv.r0[t] : r.r0[t - PREV_K], b = t < PREV_K ? pv.r1[t] : r.r1[t - PREV_K];
+    const out = []; if (!head && shiftOf(a)) out.push(a); if (shiftOf(b)) out.push(b); return out;
+  };
   let run = 0, start = 0;
-  for (let d = 0; d < DAYS(); d++) {
-    const k = (shiftOf(r.r1[d]) ? 1 : 0) + (!head && shiftOf(r.r0[d]) ? 1 : 0);
-    if (k === 0) { run = 0; start = d + 1; continue; }
-    run += k;
-    if (run > max) for (let x = start; x <= d; x++) bad.add(x);
+  for (let t = 0; t < PREV_K + D; t++) {
+    const L = day(t);
+    if (!L.length) { run = 0; start = t + 1; continue; }
+    run += L.length;
+    if (max && run > max && t >= PREV_K) for (let x = Math.max(start, PREV_K); x <= t; x++) bad.add(x - PREV_K);
+    if (t >= PREV_K && t > 0) {
+      const P0 = day(t - 1);
+      if (P0.some(x => L.some(y => dr.forbidPairs.some(p => p.from === x && p.to === y)))) bad.add(t - PREV_K);
+      if (dr.forbidConsecutiveDouble && P0.length === 2 && L.length === 2) bad.add(t - PREV_K);
+    }
   }
   return bad;
 }
-
 /* เวรที่มีค่าเวร (เช่น บ/ด) — ใช้เป็นหัวคอลัมน์ */
 const paidLabel = () => { const c = DB.shifts.filter(s => (+s.norm || 0) > 0).map(s => s.c); return c.length ? c.join('/') + ' ครั้ง' : 'เวรมีค่าเวร'; };
 
@@ -296,8 +384,14 @@ function render() {
   document.getElementById('profileSel').value = DB.profile;
   document.getElementById('lockBtn').classList.toggle('on', lockMode);
   document.getElementById('lockBtn').textContent = '🔒 ล็อกช่อง' + (lockMode ? ': เปิด' : '');
+  const rb = document.getElementById('reqBtn'); if (rb) { rb.classList.toggle('on', reqMode); rb.textContent = '📝 คำขอ' + (reqMode ? ': เปิด' : ''); }
+  const pd = prevDays(), pYM = prevYM(), showPrev = DB.showPrev !== false;
 
   let h = `<thead><tr><th class="s1">#</th><th class="s2">ชื่อ-สกุล</th><th class="s3">ระดับ</th>`;
+  if (showPrev) pd.forEach((d, k) => {
+    const wd = new Date(pYM.y, pYM.m, d).getDay();
+    h += `<th class="prevh ${k === PREV_K - 1 ? 'prevend' : ''}" ${k === 0 ? `onclick="resetPrev()" title="เวรปลายเดือน${MONTHS_TH[pYM.m]} (ใช้ตรวจกฎข้ามเดือน · แก้ได้ถ้ามีการแลกเวร) · คลิกที่นี่เพื่อดึงจากตารางเดือนก่อนใหม่"` : `title="เดือน${MONTHS_TH[pYM.m]}"`}>${k === 0 ? '↺' : ''}${d}<span class="wd">${WD[wd]}</span></th>`;
+  });
   for (let d = 1; d <= D; d++) {
     const wd = new Date(DB.cur.y, DB.cur.m, d).getDay();
     const hol = isHol(d), nm = holidayName(d), changed = has(M().override, d);
@@ -312,6 +406,8 @@ function render() {
     BAD = streakBad(n);
     const col = NURSE_COLORS[i % NURSE_COLORS.length];
     b += `<tr><td class="s1" rowspan="2" style="color:${col};border-left:3px solid ${col}">${i + 1}</td>${nameCell(n)}`;
+    const pv = prevTail(n), pe = prevEdited(n);
+    if (showPrev) for (let k = 0; k < PREV_K; k++) b += prevCellHTML(n, 0, k, pv.r0[k], pe);
     for (let d = 0; d < D; d++) {
       if (head) { b += `<td class="lockrow" title="หนต. ไม่มีแถว OT">🔒</td>`; continue; }
       b += cellHTML(n, 0, d, r.r0[d]);
@@ -321,6 +417,7 @@ function render() {
     b += `<td rowspan="2">${t.paidCnt || '–'}</td><td rowspan="2" class="money">${baht(t.mainPay)}</td>`;
     b += `<td rowspan="2">${head ? 'N/A' : (t.otCnt || '–')}</td><td rowspan="2" class="money">${head ? '–' : baht(t.otPay)}</td>`;
     b += `<td rowspan="2" class="money" style="color:var(--lime);text-shadow:0 0 8px rgba(163,230,53,.6)">${baht(t.total)}</td></tr><tr>`;
+    if (showPrev) for (let k = 0; k < PREV_K; k++) b += prevCellHTML(n, 1, k, pv.r1[k], pe);
     for (let d = 0; d < D; d++) b += cellHTML(n, 1, d, r.r1[d]);
     b += `</tr>`;
   });
@@ -328,7 +425,7 @@ function render() {
 
   let f = '<tfoot>';
   DB.shifts.forEach(s => {
-    f += `<tr><td colspan="3" class="s1">รวม ${esc(s.n)} (${esc(s.c)}) เป้า ${s.tgt}${s.minSenior > 0 ? ` · อาวุโส ≥${s.minSenior}` : ''}</td>`;
+    f += `<tr><td colspan="3" class="s1">รวม ${esc(s.n)} (${esc(s.c)}) เป้า ${s.tgt}${s.minSenior > 0 ? ` · อาวุโส ≥${s.minSenior}` : ''}</td>${showPrev ? `<td colspan="${PREV_K}" class="prevf"></td>` : ''}`;
     for (let d = 0; d < D; d++) {
       const v = dayCount(d, s.c);
       const senOk = !(s.minSenior > 0) || seniorCount(d, s.c) >= s.minSenior;
@@ -354,13 +451,21 @@ function nameCell(n) {
     <td class="s3" rowspan="2"><span class="badge ${isHead(n) ? 'head' : ''}">${esc(n.pos)}</span></td>`;
 }
 let BAD = new Set();
+function prevCellHTML(n, r, k, c, edited) {
+  if (isHead(n) && r === 0) return `<td class="prevc lockrow ${k === PREV_K - 1 ? 'prevend' : ''}"></td>`;
+  const s = shiftOf(c), l = leaveOf(c), col = (s || l || {}).col;
+  const inner = (s || l) ? `<span class="cell" style="color:${col};border-color:${col}55">${esc(c)}</span>` : `<span class="cell z">·</span>`;
+  return `<td class="prevc ${edited ? 'pedit' : ''} ${k === PREV_K - 1 ? 'prevend' : ''}" onclick="prevClick(${n.id},${r},${k})" title="เวรเดือนก่อน${edited ? ' (แก้ไขแล้ว)' : ''} · คลิกเพื่อแก้">${inner}</td>`;
+}
 function cellHTML(n, r, d, c) {
   const s = shiftOf(c), l = leaveOf(c), lk = isLocked(n.id, r, d);
   const hol = (isHol(d + 1) ? 'holc' : '') + (s && BAD.has(d) ? ' bad' : '');
-  const ev = `onclick="cellClick(${n.id},${r},${d})" oncontextmenu="return toggleLockCell(${n.id},${r},${d})"`;
-  if (!s && !l) return `<td class="${hol}"><span class="cell z ${lk ? 'lk' : ''}" ${ev}>${lk ? '🔒' : '0'}</span></td>`;
+  const ev = `onclick="cellClick(${n.id},${r},${d},event)" oncontextmenu="return toggleLockCell(${n.id},${r},${d})"`;
+  const q = r === 1 ? reqOf(n.id, d) : '';
+  const rq = q ? (() => { const L = reqLabel(q), ok = reqMet(n, d, q); return `<i class="rq ${ok ? 'ok' : 'no'}" title="${esc(L.text)} · ${ok ? 'ทำตามได้' : 'ยังทำตามไม่ได้'}">${esc(L.icon)}</i>`; })() : '';
+  if (!s && !l) return `<td class="${hol} ${q ? 'hasrq' : ''}">${rq}<span class="cell z ${lk ? 'lk' : ''}" ${ev}>${lk ? '🔒' : '0'}</span></td>`;
   const col = (s || l).col;
-  return `<td class="${hol}"><span class="cell ${lk ? 'lk' : ''}" style="color:${col};background:${col}22;border-color:${col}55;box-shadow:0 0 6px ${col}33" ${ev}>${lk ? '🔒' : ''}${esc(c)}</span></td>`;
+  return `<td class="${hol} ${q ? 'hasrq' : ''}">${rq}<span class="cell ${lk ? 'lk' : ''}" style="color:${col};background:${col}22;border-color:${col}55;box-shadow:0 0 6px ${col}33" ${ev}>${lk ? '🔒' : ''}${esc(c)}</span></td>`;
 }
 function renderStats() {
   const D = DAYS();
@@ -372,7 +477,8 @@ function renderStats() {
     <span class="stat s-cyan">👩‍⚕️ พยาบาล<b>${DB.nurses.length}</b> คน</span>
     <span class="stat s-lime">📅 วันทำการเดือนนี้<b>${workDaysInMonth()}</b>/${D}</span>
     ${DB.shifts.map(s => `<span class="stat" style="color:${s.col};border-color:${s.col}88">${esc(s.n)}/วัน<b>${s.tgt}</b></span>`).join('')}
-    ${short ? `<span class="stat s-red">⚠️ วันขาดเวร<b>${short}</b></span>` : `<span class="stat s-lime">✅ ครบทุกวัน</span>`}
+    ${short ? `<span class="stat s-red">⚠️ วันขาดเวร<b>${short}</b></span><button class="btn danger mini" style="padding:5px 10px" onclick="openDiagnose()">🔍 ทำไมยังไม่ครบ?</button>` : `<span class="stat s-lime">✅ ครบทุกวัน</span>`}
+    ${(() => { const q = reqStats(); return q.tot ? `<span class="stat ${q.met === q.tot ? 's-lime' : 's-mag'}" title="คำขอที่ทำตามได้">📝 คำขอ<b>${q.met}/${q.tot}</b></span>` : ''; })()}
     <span class="stat s-mag">💰 OT<b>${baht(otTotal)}</b> · รวม<b>${baht(payTotal)}</b></span>
     <span class="stat s-cyan" style="margin-left:auto">🔒 ล็อก<b>${Object.keys(M().locks).length}</b> ช่อง</span>`;
 }
@@ -386,8 +492,9 @@ function renderLegend() {
 }
 
 /* ══════════════ แก้ไขช่อง / ล็อก ══════════════ */
-function cellClick(id, r, d) {
+function cellClick(id, r, d, ev) {
   const n = DB.nurses.find(x => x.id === id);
+  if (reqMode) { if (r === 1 && ev) { ev.stopPropagation(); openReqMenu(id, d, ev); } else toast('ใส่คำขอที่แถวเวรหลัก (แถวล่าง)'); return; }
   if (isHead(n) && r === 0) return;
   if (lockMode) { toggleLockCell(id, r, d); return; }
   const seq = r === 0 ? ['0', ...DB.shifts.map(s => s.c)]
@@ -472,6 +579,7 @@ function buildCfg() {
         locks[`${i}|0|${d}`] = '0';
         if (has(locks, k1)) { if (shiftOf(locks[k1])) cnt++; continue; }
         if (leaveOf(r1[d])) { locks[k1] = r1[d]; continue; }
+        if (reqOf(n.id, d) === 'OFF') { locks[k1] = '0'; continue; }
         if (!isHol(d + 1) && cnt < tgt) { locks[k1] = hs; cnt++; } else locks[k1] = '0';
       }
     }
@@ -485,6 +593,13 @@ function buildCfg() {
     nurses: DB.nurses.map(n => ({ id: n.id, name: n.name, pos: n.pos, head: isHead(n), senior: isSenior(n), noDouble: !DOUBLE_OK.includes(n.pos), target: nurseTarget(n) })),
     rules: derivedRules(),
     locks,
+    prev: { r0: DB.nurses.map(n => prevTail(n).r0.slice()), r1: DB.nurses.map(n => prevTail(n).r1.slice()) },
+    requests: Object.entries(M().req).map(([k, q]) => {
+      const [id, d] = k.split('|').map(Number), i = DB.nurses.findIndex(x => x.id === id);
+      if (i < 0 || d >= D) return null;
+      if (q === 'OFF') return { i, d, t: 'OFF' };
+      const [t, c] = q.split(':'); return shiftOf(c) ? { i, d, t, c } : null;
+    }).filter(Boolean),
   };
 }
 function hasSchedule() { return DB.nurses.some(n => row(n).r1.some(v => v !== '0')); }
@@ -522,7 +637,9 @@ function regen(opts) {
     let msg = (perfect ? '✅ ตารางสมบูรณ์' : '🤖 ยังไม่สมบูรณ์ — กดอีกครั้งเพื่อค้นหาต่อ')
       + ` · ค้นหา ${round} รอบ · คะแนน ${r.score.toLocaleString('th-TH')} (ยิ่งต่ำยิ่งดี)`
       + `\nคนขาด ${r.deficitTotal} · ผิดกฎ ${Math.round(r.hardViolations / 10000)} · OT ${r.otCountTotal} ครั้ง (${baht(r.otPayTotal)}) · ล็อก ${Object.keys(M().locks).length} ช่อง`;
+    if (r.reqTotal) msg += `\n📝 คำขอทำตามได้ ${r.reqTotal - r.reqMiss}/${r.reqTotal}`;
     if (before && best.report.score >= Math.round(before.total)) msg += '\n(ตารางเดิมดีที่สุดแล้ว · ลอง 🎲 จัดแบบใหม่ เพื่อได้รูปแบบอื่น)';
+    if (!perfect) msg += '\n👉 กด 🔍 ทำไมยังไม่ครบ? ที่แถบสรุป เพื่อดูสาเหตุและทางแก้';
     if (!perfect && pre.warnings.length) msg += '\n⚠ ' + pre.warnings.join('\n⚠ ');
     toast(msg, perfect ? 'ok' : 'warn', perfect ? 5000 : 8000);
   };
@@ -551,6 +668,65 @@ function regen(opts) {
   };
   setGenBtn('⏳ AI กำลังคิด...', true);
   setTimeout(step, 30);
+}
+
+/* ══════════════ 🔍 วิเคราะห์: ทำไมยังไม่ครบ + ทางแก้ ══════════════ */
+const REASON_TH = { same: 'มีกะนี้อยู่แล้ว', leave: 'ลา', busy: 'มี OT วันนั้นแล้ว/ล็อก', head: 'หนต.', ok: 'ว่างและรับได้' };
+function closeDlg() { const el = document.getElementById('dlg'); if (el) el.remove(); }
+function showDlg(html) {
+  closeDlg();
+  const el = document.createElement('div'); el.id = 'dlg'; el.className = 'dlg';
+  el.innerHTML = `<div class="sec">${html}</div>`;
+  el.addEventListener('click', e => { if (e.target === el) closeDlg(); });
+  document.body.appendChild(el);
+}
+function applyFix(kind) {
+  if (kind === 'streak') { DB.rules.maxConsec = (+DB.rules.maxConsec || 7) + 1; toast(`ปรับทำงานติดกันสูงสุดเป็น ${DB.rules.maxConsec} เวร`, 'ok'); }
+  if (kind === 'ot') { DB.rules.otEnabled = true; toast('เปิดใช้ OT แล้ว', 'ok'); }
+  if (kind === 'double') { DB.rules.allowDouble = true; toast('อนุญาตควงเวรแล้ว', 'ok'); }
+  markCustom(); closeDlg(); render(); regen();
+}
+function openDiagnose() {
+  let res;
+  try {
+    const cfg = buildCfg();
+    const S = { r0: DB.nurses.map(n => row(n).r0.slice()), r1: DB.nurses.map(n => row(n).r1.slice()) };
+    res = Solver.diagnose(cfg, S);
+  } catch (e) { console.error(e); toast('❌ วิเคราะห์ไม่ได้: ' + e.message, 'warn'); return; }
+  const RN = Object.assign({}, res.ruleNames, REASON_TH), cap = res.capacity, sh = res.shortages;
+  const tally = {};
+  sh.forEach(x => Object.entries(x.reasons).forEach(([k, v]) => { tally[k] = (tally[k] || 0) + v; }));
+  const top = Object.entries(tally).filter(([k]) => !['same', 'head', 'leave', 'busy'].includes(k)).sort((a, b) => b[1] - a[1]);
+  const okCount = sh.reduce((a, x) => a + x.ok.length, 0);
+  const shortTotal = sh.reduce((a, x) => a + x.short, 0);
+
+  const sugg = [];
+  if (cap.capacity < cap.demand) sugg.push(`<b>กำลังคนไม่พอตามกฎปัจจุบัน:</b> ต้องการ ${cap.demand} เวร แต่พยาบาล ${cap.haveNurses} คนทำได้สูงสุดราว ${cap.capacity} เวร (คนละไม่เกิน ~${cap.maxPerNurse} เวร/เดือน) → ควรมีประมาณ <b>${cap.needNurses} คน</b> หรือลดจำนวนคนต่อกะ / ผ่อนกฎ`);
+  else sugg.push(`กำลังคนรวมพอในภาพรวม (ต้องการ ${cap.demand} · ทำได้สูงสุดราว ${cap.capacity} เวร) ปัญหาอยู่ที่การกระจายบางวันบางกะ`);
+  if (okCount) sugg.push(`ยังมีคนที่ว่างและรับได้ ${okCount} ตำแหน่ง → <button class="btn gold mini" onclick="closeDlg();regen()">🤖 ให้ AI ค้นหาต่อ</button>`);
+  if (tally.streak) sugg.push(`ติดกฎ "ทำงานติดกันสูงสุด ${DB.rules.maxConsec} เวร" มากที่สุด → <button class="btn mini" onclick="applyFix('streak')">ปรับเป็น ${(+DB.rules.maxConsec || 7) + 1} เวร แล้วจัดใหม่</button> <span class="hint">(ตรวจระเบียบหน่วยงานก่อน)</span>`);
+  if (tally.otOff) sugg.push(`OT ปิดอยู่ → <button class="btn mini" onclick="applyFix('ot')">เปิด OT แล้วจัดใหม่</button>`);
+  if (tally.double && !DB.rules.allowDouble) sugg.push(`ไม่อนุญาตควงเวร → <button class="btn mini" onclick="applyFix('double')">อนุญาตควงเวร (L1–L5)</button>`);
+  if (tally.pair) sugg.push('ติดกฎ "ห้ามดึกต่อเช้า" ในบางวัน → ลองสลับคนดึกวันก่อนหน้าด้วยมือ หรือใช้ OT จากคนที่ไม่ได้ลงดึก');
+  if (tally.dbl2) sugg.push('ติดกฎ "ห้ามควง 2 วันติด" → ต้องการคนเพิ่มในวันติดกันนั้น');
+  const mins = [...new Set(sh.map(x => x.shift))].map(c => shiftOf(c)).filter(Boolean);
+  if (mins.length) sugg.push(`ถ้ายอมรับได้ ลดขั้นต่ำของกะ ${mins.map(s => `${s.n} (${s.min}→${Math.max(0, s.min - 1)})`).join(', ')} ใน ⚙️ ตั้งค่า`);
+  const rs = reqStats();
+  if (rs.tot && rs.met < rs.tot) sugg.push(`คำขอทำตามได้ ${rs.met}/${rs.tot} — คำขอเป็นความชอบ AI จะยอมผิดคำขอเพื่อให้คนครบก่อน`);
+
+  showDlg(`
+    <h4 style="font-size:15px">🔍 ทำไมยังไม่ครบ · ${MONTHS_TH[DB.cur.m]} ${DB.cur.y + 543}</h4>
+    <p class="hint" style="margin-bottom:8px">ขาดรวม <b style="color:var(--red)">${shortTotal}</b> ตำแหน่ง ใน ${sh.length} กะ · วิเคราะห์โดยลองให้พยาบาลแต่ละคนรับ OT ช่องที่ขาด แล้วดูว่าติดกฎข้อไหน</p>
+    ${top.length ? `<p style="margin-bottom:6px">สาเหตุหลัก: ${top.slice(0, 4).map(([k, v]) => `<span class="chipr" style="border-color:var(--red);color:#fda4af">${esc(RN[k] || k)} · ${v}</span>`).join('')}</p>` : ''}
+    <h4 style="margin-top:10px">💡 ทางแก้ที่แนะนำ</h4>
+    <ul style="margin:0 0 10px 18px;line-height:1.9">${sugg.map(x => `<li>${x}</li>`).join('')}</ul>
+    <h4>📋 รายละเอียดแต่ละช่องที่ขาด</h4>
+    <table><tr><th>วันที่</th><th>กะ</th><th>ขาด</th><th>เหตุผลที่แต่ละคนรับไม่ได้ (จำนวนคน)</th></tr>
+      ${sh.slice(0, 40).map(x => { const s = shiftOf(x.shift); return `<tr><td>${x.day}${isHol(x.day) ? ' <span style="color:var(--red)">หยุด</span>' : ''}</td><td style="color:${s ? s.col : ''}">${esc(s ? s.n : x.shift)}</td><td style="color:var(--red);font-weight:800">${x.short}</td>
+        <td>${Object.entries(x.reasons).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<span class="chipr" ${k === 'ok' ? 'style="border-color:var(--lime);color:var(--lime)"' : ''} title="${k === 'ok' ? esc(x.ok.join(', ')) : ''}">${esc(RN[k] || k)} ${v}</span>`).join('')}</td></tr>`; }).join('')}
+    </table>
+    <p class="hint" style="margin-top:8px">ค่าประมาณกำลังคนคิดจากกฎ ${DB.rules.maxConsec ? `ทำงานติดกันไม่เกิน ${DB.rules.maxConsec} เวร` : ''}${DB.rules.noNightToMorning ? ' · ห้ามดึกต่อเช้า' : ''}${DB.rules.allowDouble ? ' · ควงได้' : ''} โดยยังไม่รวมวันลาและคำขอ จึงเป็นค่าขั้นต่ำโดยประมาณ</p>
+    <div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn" onclick="closeDlg()">ปิด</button></div>`);
 }
 
 /* ══════════════ รายชื่อพยาบาล ══════════════ */
@@ -722,6 +898,11 @@ function renderDrawer() {
     <div class="rule"><span>ทำงานติดกันสูงสุด แล้วต้องหยุด 1 วัน (นับเป็นเวร · วันควง = 2 เวร · 0 = ไม่จำกัด)</span><input type="number" min="0" value="${R.maxConsec}" onchange="setRule('maxConsec',+this.value)"> เวร</div>
     <div class="rule"><span>พักขั้นต่ำระหว่างเวร (0 = ปิด)</span><input type="number" min="0" value="${R.minRest}" onchange="setRule('minRest',+this.value)"> ชม.</div>
     <div class="rule"><span>เปิดใช้ OT (แถวบน) · ส่วนที่วันทำการไม่พอ AI จะเติมเป็น OT</span><label class="tog"><input type="checkbox" ${R.otEnabled ? 'checked' : ''} onchange="setRule('otEnabled',this.checked)"></label></div>
+  </div>
+
+  <div class="sec"><h4>🔗 ต่อเนื่องข้ามเดือน</h4>
+    <div class="rule"><span>แสดงเวร ${PREV_K} วันสุดท้ายของเดือนก่อน (ใช้ตรวจ ดึกต่อเช้า · ทำงานติดกัน · ควง 2 วันติด ข้ามรอยต่อเดือน)</span><label class="tog"><input type="checkbox" ${DB.showPrev !== false ? 'checked' : ''} onchange="DB.showPrev=this.checked;render()"></label></div>
+    <p class="hint">ระบบดึงจากตารางเดือนก่อนให้อัตโนมัติ ถ้ามีการแลกเวรจริง คลิกช่องสีเทาด้านซ้ายของวันที่ 1 เพื่อแก้ให้ตรงกับที่ทำงานจริง · คลิก ↺ ที่หัวคอลัมน์เพื่อดึงใหม่ · AI ใช้ข้อมูลนี้เสมอแม้ซ่อนไว้</p>
   </div>
 
   <div class="sec"><h4>📅 วันทำการ · เป้าวันทำการ</h4>
@@ -902,7 +1083,7 @@ function toast(msg, kind, ms) {
   t.textContent = msg; t.className = 'toast on ' + (kind || '');
   clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), ms || 2600);
 }
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (drawerOpen()) closeDrawer(); else if (editingId) cancelInline(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (document.getElementById('dlg')) closeDlg(); else if (document.getElementById('reqMenu')) document.getElementById('reqMenu').remove(); else if (drawerOpen()) closeDrawer(); else if (editingId) cancelInline(); } });
 
 /* ══════════════ เริ่มต้น ══════════════ */
 (function init() {
