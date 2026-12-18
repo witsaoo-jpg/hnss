@@ -158,7 +158,7 @@ function buildRosterSheet(wb) {
     Object.assign(c3, { value: `${s.n}`, font: font({ size: 12, bold: true }), alignment: center, fill: XL.fill(X.color ? XL.tint(s.col, 0.72) : 'FFF2F2F2') }); box(c3);
     for (let d = 0; d < D; d++) {
       const col = C0 + d, L = XL.col(col), v = dayCount(d, s.c);
-      const short = v < s.min, senBad = s.minSenior > 0 && seniorCount(d, s.c) < s.minSenior;
+      const short = v < minOn(s, d), senBad = s.minSenior > 0 && seniorCount(d, s.c) < s.minSenior;
       const cell = ws.getCell(rr, col);
       cell.value = { formula: `COUNTIF(${L}${R0}:${L}${RE},"${s.c}")`, result: v };
       cell.font = font({ size: 12, bold: true, color: { argb: short || senBad ? 'FFC00000' : 'FF00602B' } });
@@ -308,14 +308,14 @@ async function exportExcelPretty() {
     const h3 = ['กะ', 'ชื่อกะ', 'ขั้นต่ำ', 'เป้า', ...Array.from({ length: D }, (_, d) => `${d + 1}\n${WD[new Date(DB.cur.y, DB.cur.m, d + 1).getDay()]}`), 'วันที่ขาด'];
     const rows3 = DB.shifts.map(s => {
       const v = Array.from({ length: D }, (_, d) => dayCount(d, s.c));
-      return [s.c, s.n, s.min, s.tgt, ...v, v.filter(x => x < s.min).length];
+      return [s.c, s.n, s.min + (minHolOf(s) != null ? ` / หยุด ${minHolOf(s)}` : ''), s.tgt + (tgtHolOf(s) != null ? ` / หยุด ${tgtHolOf(s)}` : ''), ...v, v.filter((x, d) => x < minOn(s, d)).length];
     });
     addTableSheet(wb, 'ความครอบคลุม', `จำนวนบุคลากรรายวัน · ${monthName}`, h3, rows3, [6, 12, 7, 6, ...Array(D).fill(4.5), 9], {
       cellStyle: (c, i, k, v) => {
         const s = DB.shifts[i];
         if (k >= 4 && k < 4 + D) {
           if (isHol(k - 3)) c.fill = XL.fill('FFF2F2F2');
-          if (v < s.min) { c.fill = XL.fill('FFFFC7CE'); c.font = { ...c.font, color: { argb: 'FFC00000' }, bold: true }; }
+          if (v < minOn(s, k - 4)) { c.fill = XL.fill('FFFFC7CE'); c.font = { ...c.font, color: { argb: 'FFC00000' }, bold: true }; }
         }
       },
     });
@@ -329,7 +329,7 @@ async function exportExcelPretty() {
       ['วันหยุดเดือนนี้', holList().map(d => d + (holidayName(d) ? ` ${holidayName(d)}` : '')).join(', ') || '-'],
       ['วันทำการเดือนนี้ / เป้า', `${workDaysInMonth()} วัน / ${monthTarget()} วันต่อคน`],
       ['กะของ หนต.', headShiftCode()],
-      ...DB.shifts.map(s => [`กะ ${s.c} · ${s.n}`, `${s.t} · คน ${s.min}–${s.tgt} · อาวุโสขั้นต่ำ ${s.minSenior || 0} · ค่าเวร ${s.norm} · OT ${s.ot} บาท`]),
+      ...DB.shifts.map(s => [`กะ ${s.c} · ${s.n}`, `${s.t} · คน ${s.min}–${s.tgt}${minHolOf(s) != null ? ` (วันหยุด ${minHolOf(s)}–${tgtHolOf(s)})` : ''} · อาวุโสขั้นต่ำ ${s.minSenior || 0} · ค่าเวร ${s.norm} · OT ${s.ot} บาท`]),
       ...DB.leaves.map(l => [`ลา ${l.c} · ${l.n}`, `${l.pay} บาท/วัน (นับเป็นวันทำการ)`]),
       ['ห้ามดึกต่อเช้า', R.noNightToMorning ? 'ใช่' : 'ไม่'], ['ควงเวรได้ (L1–L5)', R.allowDouble ? 'ใช่' : 'ไม่'],
       ['ห้ามควง 2 วันติด', R.noDoubleTwoDays ? 'ใช่' : 'ไม่'], ['ทำงานติดกันสูงสุด', R.maxConsec ? `${R.maxConsec} เวร (วันควง = 2)` : 'ไม่จำกัด'],

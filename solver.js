@@ -49,6 +49,8 @@
   }
 
   // หนต. ลงเวรได้เฉพาะวันทำการ (ไม่ใช่วันหยุด) · คนอื่นลงวันหยุดได้ถ้า holidayMain !== false
+  // พยาบาลที่กะถูกกำหนดไว้ (หนต. หรือ "เฉพาะกะ" เช่น รอง หนต./ป่วย/เตรียมคลอด) → ไม่ลงชุดเวร ไม่นับการกระจายเวร
+  const fixedN = nur => !!(nur.head || nur.only);
   const canMain = (P, nur, d) => P.dayInfo[d].mainOK && !(nur.head && P.dayInfo[d].hol);
   const isShift = (P, c) => c !== ZERO && !!P.shiftMap[c];
   const isLeave = (P, c) => c !== ZERO && !!P.leaveMap[c];
@@ -72,7 +74,7 @@
 
   /* ความหมายของหมวดกฎแข็ง (ใช้อธิบายเหตุผลให้ผู้ใช้) */
   const RULE_TH = {
-    target: 'วันทำการไม่ตรงเป้า', head: 'กฎ หนต.', otOff: 'ปิด OT อยู่', holiday: 'หนต. ลงวันหยุดไม่ได้',
+    target: 'วันทำการไม่ตรงเป้า', head: 'กฎ หนต.', otOff: 'ปิด OT อยู่', holiday: 'หนต. ลงวันหยุดไม่ได้', only: 'ลงได้เฉพาะกะที่กำหนด / ไม่รับ OT (รายบุคคล)',
     double: 'ควงเวรไม่ได้ (คู่กะ/ระดับ)', pair: 'ห้ามดึกต่อเช้า', dbl2: 'ห้ามควง 2 วันติด',
     streak: 'ทำงานติดกันเกินกำหนด', run: 'เวรดึกติดกันเกินกำหนด', rest: 'พักไม่พอ/เวลาซ้อน', lock: 'ช่องที่ล็อก',
   };
@@ -118,7 +120,7 @@
     const sh = {};
     for (let d = 0; d < D; d++) { const v = r1[d]; if (isShift(P, v) || isLeave(P, v)) mainWork++; }
     if (mainWork !== (nur.target || 0)) H('target', Math.abs(mainWork - (nur.target || 0)));
-    if (cfg.pattern && cfg.pattern.length && !nur.head) patMiss = patternCost(cfg, prev && prev.r1[i] ? prev.r1[i] : null, r1, D);
+    if (cfg.pattern && cfg.pattern.length && !fixedN(nur)) patMiss = patternCost(cfg, prev && prev.r1[i] ? prev.r1[i] : null, r1, D);
     if (nur.head) {
       for (let d = 0; d < D; d++) {
         if (r0[d] !== ZERO) H('head');
@@ -138,12 +140,14 @@
       const arr = [], a = r0[d], b = r1[d];
       if (isShift(P, a)) {                       // แถวบน = OT
         arr.push(a);
+        if (nur.noOT || (nur.only && a !== nur.only)) H('only');
         if (!cfg.rules.otEnabled) H('otOff');
         otBaht += P.shiftMap[a].ot; ot++;
       }
       if (isShift(P, b)) {                       // แถวล่าง = วันทำการ
         arr.push(b);
         if (!canMain(P, nur, d)) H('holiday');
+        if (nur.only && b !== nur.only) H('only');
         if (P.shiftMap[b].start >= 19 || P.shiftMap[b].start < 7) night++;
       }
       if (arr.length === 2) {
@@ -169,7 +173,7 @@
     // และกระจายแต่ละกะให้สม่ำเสมอทั้งเดือน (แบ่ง 4 ช่วง) ไม่ให้กองอยู่ช่วงเดียว
     for (const c of P.shiftCodes) {
       let run = 0, cnt = 0; const lim = X.maxRun[c] || 0, blk = [0, 0, 0, 0];
-      if (!nur.head) for (let t = 0; t < K + D; t++) {
+      if (!fixedN(nur)) for (let t = 0; t < K + D; t++) {
         if (L[t].includes(c)) {
           run++;
           if (t >= K) {
@@ -229,7 +233,7 @@
     NU.forEach((o, i) => {
       hard += o.hard; otBaht += o.otBaht; reqMiss += o.reqMiss; patMiss += o.patMiss; cluster += o.cluster; spread += o.spread;
       nightCnt.push(o.night); otCnt.push(o.ot);
-      if (!cfg.nurses[i].head) P.shiftCodes.forEach(c => sh[c].push(o.sh[c]));
+      if (!fixedN(cfg.nurses[i])) P.shiftCodes.forEach(c => sh[c].push(o.sh[c]));
       if (o.by) for (const k in o.by) by[k] = (by[k] || 0) + o.by[k];
     });
     for (let d = 0; d < D; d++) {
@@ -283,7 +287,7 @@
         [free[k], free[j]] = [free[j], free[k]];
       }
       free.slice(0, need).forEach((d, k) => {
-        r1[d] = nur.head ? cfg.headShift : P.shiftCodes[(k + i) % P.shiftCodes.length];
+        r1[d] = nur.head ? cfg.headShift : nur.only ? nur.only : P.shiftCodes[(k + i) % P.shiftCodes.length];
       });
       S.r0.push(r0);
       S.r1.push(r1);
@@ -302,7 +306,7 @@
     const lockedAt = (i, r, d) => Object.prototype.hasOwnProperty.call(locks, `${i}|${r}|${d}`);
     // ล้างเวรทำการที่ initial สุ่มไว้ (ยกเว้นช่องล็อก/ลา/หนต.)
     for (let i = 0; i < N; i++) {
-      if (cfg.nurses[i].head) continue;
+      if (fixedN(cfg.nurses[i])) continue;
       for (let d = 0; d < D; d++) if (!lockedAt(i, 1, d) && isShift(P, S.r1[i][d])) S.r1[i][d] = ZERO;
     }
     const reqOff = new Set(), reqNo = new Set();
@@ -335,7 +339,7 @@
 
     // ต่อชุดจากปลายเดือนก่อน (เช่น 31 = ด → 1 = ด, 2–3 = บ บ)
     if (prev) for (let i = 0; i < N; i++) {
-      if (cfg.nurses[i].head) continue;
+      if (fixedN(cfg.nurses[i])) continue;
       const pv = prev.r1[i] || [];
       for (let k = L - 1; k >= 1; k--) {
         if (pv.length < k) continue;
@@ -356,7 +360,7 @@
         let best = -1, bestScore = Infinity;
         for (let i = 0; i < N; i++) {
           const nur = cfg.nurses[i];
-          if (nur.head) continue;
+          if (fixedN(nur)) continue;
           if (count(i) + len > (nur.target || 0)) continue;
           if (!codes.every((c, k) => free(i, st + k, c))) continue;
           if (!okBefore(i, st, codes[0])) continue;
@@ -374,7 +378,7 @@
     // แบบเคร่ง: กะในชุด (เช่น บ/ด) ลงวันทำการเฉพาะในชุดเท่านั้น ส่วนที่ขาดให้ OT เติม
     const others = cfg.patternStrict !== false && P.shiftCodes.some(c => !pat.includes(c)) ? P.shiftCodes.filter(c => !pat.includes(c)) : P.shiftCodes;
     for (let i = 0; i < N; i++) {
-      const nur = cfg.nurses[i]; if (nur.head) continue;
+      const nur = cfg.nurses[i]; if (fixedN(nur)) continue;
       const days = []; for (let d = 0; d < D; d++) days.push(d);
       for (let k = days.length - 1; k > 0; k--) { const j = Math.floor(rng() * (k + 1)); [days[k], days[j]] = [days[j], days[k]]; }
       for (const d of days) {
@@ -502,7 +506,7 @@
       const d1 = Math.floor(rng() * D), d2 = Math.floor(rng() * D);
 
       if (pat && r < b0) {                               // ย้ายชุดเวร (เช่น บ-บ-ด-ด): วาง / เลื่อน / โอนให้คนอื่น / ถอน แล้วปรับวันทำการให้ตรงเป้า
-        if (nur.head) continue;
+        if (fixedN(nur)) continue;
         const kind = rng(), runs = runsOf(i), L = pat.length;
         let ok = true;
         const okWin = (k, a, b, skipA, skipB) => {        // ช่วง [a,b) ของคน k ลงชุดได้ และไม่ไปชิดชุดอื่น
@@ -537,7 +541,7 @@
           ok = rebalance(i, ch, ns, ns + len);
         } else if (kind < 0.88) {                          // โอนชุดให้อีกคน (วันเดิม)
           const j = Math.floor(rng() * N);
-          if (j === i || cfg.nurses[j].head) continue;
+          if (j === i || fixedN(cfg.nurses[j])) continue;
           const [t, e] = runs[Math.floor(rng() * runs.length)];
           let lk = false; for (let d = t; d < e; d++) if (lockedAt(i, 1, d) || PC.has(S.r1[j][d])) lk = true;
           if (lk || !okWin(j, t, e, -1, -1)) continue;
@@ -559,6 +563,7 @@
       } else if (r < b0 + 0.14) {                         // เติมช่องที่ขาดด้วย OT
         if (!cfg.rules.otEnabled || nur.head) continue;
         const q = pickShort(); if (!q) continue;
+        if (nur.noOT || (nur.only && q.c !== nur.only)) continue;
         if (S.r0[i][q.d] !== ZERO || lockedAt(i, 0, q.d) || isLeave(P, S.r1[i][q.d]) || S.r1[i][q.d] === q.c) continue;
         setCell(0, i, q.d, q.c, ch);
       } else if (r < b0 + 0.22) {                         // ปัดเวร: ลงวันทำการในช่องที่ขาด แล้วย้ายวันทำการอีกวันขึ้นเป็น OT (วันทำการคงเดิม)
@@ -566,6 +571,7 @@
         const q = pickShort(); if (!q) continue;
         const d = q.d;
         if (strict && (PC.has(q.c) || PC.has(S.r1[i][d2]))) continue;
+        if (nur.noOT || (nur.only && q.c !== nur.only)) continue;
         if (S.r1[i][d] !== ZERO || lockedAt(i, 1, d) || !canMain(P, nur, d) || S.r0[i][d] === q.c) continue;
         if (d2 === d || !isShift(P, S.r1[i][d2]) || lockedAt(i, 1, d2) || S.r0[i][d2] !== ZERO || lockedAt(i, 0, d2)) continue;
         setCell(1, i, d, q.c, ch);
@@ -581,7 +587,7 @@
         setCell(0, i, d2, ZERO, ch); setCell(1, i, d2, b, ch);
       } else if (r < b0 + 0.36) {                         // สลับช่วงเวร 1–5 วัน (ทั้งวันทำการและ OT) ระหว่างสองคน · คนต่อกะไม่เปลี่ยน
         const j = Math.floor(rng() * N), len = 1 + Math.floor(rng() * 5);
-        if (j === i || nur.head || cfg.nurses[j].head || d1 + len > D) continue;
+        if (j === i || fixedN(nur) || fixedN(cfg.nurses[j]) || d1 + len > D) continue;
         let ci = 0, cj = 0, bad = false;
         for (let d = d1; d < d1 + len && !bad; d++) {
           if (lockedAt(i, 0, d) || lockedAt(i, 1, d) || lockedAt(j, 0, d) || lockedAt(j, 1, d)) bad = true;
@@ -599,11 +605,11 @@
         if (j === i || lockedAt(i, 1, d1) || lockedAt(j, 1, d1)) continue;
         const a = S.r1[i][d1], b = S.r1[j][d1];
         if (a === b || !isShift(P, a) || !isShift(P, b)) continue;
-        if (nur.head || cfg.nurses[j].head || (strict && (PC.has(a) || PC.has(b)))) continue;
+        if (fixedN(nur) || fixedN(cfg.nurses[j]) || (strict && (PC.has(a) || PC.has(b)))) continue;
         setCell(1, i, d1, b, ch); setCell(1, j, d1, a, ch);
       } else if (r < b0 + 0.47) {                         // สลับ/ย้าย OT ระหว่างสองคนในวันเดียวกัน
         const j = Math.floor(rng() * N);
-        if (j === i || nur.head || cfg.nurses[j].head || lockedAt(i, 0, d1) || lockedAt(j, 0, d1)) continue;
+        if (j === i || fixedN(nur) || fixedN(cfg.nurses[j]) || lockedAt(i, 0, d1) || lockedAt(j, 0, d1)) continue;
         const a = S.r0[i][d1], b = S.r0[j][d1];
         if (a === b) continue;
         if ((isShift(P, b) && isLeave(P, S.r1[i][d1])) || (isShift(P, a) && isLeave(P, S.r1[j][d1]))) continue;
@@ -615,23 +621,23 @@
         setCell(1, i, d1, b, ch); setCell(1, i, d2, a, ch);
       } else if (r < b0 + 0.73) {                         // เปลี่ยนกะของวันทำการ (เลือกกะที่ขาดก่อน)
         const cur = S.r1[i][d1];
-        if (!isShift(P, cur) || lockedAt(i, 1, d1)) continue;
+        if (!isShift(P, cur) || lockedAt(i, 1, d1) || nur.only) continue;
         const nv = (rng() < 0.5 && mostShort(d1)) || P.shiftCodes[Math.floor(rng() * P.shiftCodes.length)];
         if (nv === cur || (strict && PC.has(nv))) continue;
         setCell(1, i, d1, nv, ch);
       } else if (r < b0 + 0.84) {                         // ย้ายวันทำการไปวันว่าง
         if (d1 === d2 || !isShift(P, S.r1[i][d1]) || S.r1[i][d2] !== ZERO) continue;
         if (lockedAt(i, 1, d1) || lockedAt(i, 1, d2) || !canMain(P, nur, d2)) continue;
-        const v = (rng() < 0.4 && mostShort(d2)) || S.r1[i][d1];
+        const v = nur.only || (rng() < 0.4 && mostShort(d2)) || S.r1[i][d1];
         if (strict && (PC.has(v) || PC.has(S.r1[i][d1]))) continue;
         setCell(1, i, d2, v, ch); setCell(1, i, d1, ZERO, ch);
       } else {                                            // เปิด/ปิด/เปลี่ยนกะ OT
-        if (!cfg.rules.otEnabled || nur.head || lockedAt(i, 0, d1)) continue;
+        if (!cfg.rules.otEnabled || nur.head || nur.noOT || lockedAt(i, 0, d1)) continue;
         if (isLeave(P, S.r1[i][d1])) continue;
         const cur = S.r0[i][d1];
         if (cur !== ZERO && rng() < 0.6) setCell(0, i, d1, ZERO, ch);
         else {
-          const nv = (rng() < 0.5 && mostShort(d1)) || P.shiftCodes[Math.floor(rng() * P.shiftCodes.length)];
+          const nv = nur.only || (rng() < 0.5 && mostShort(d1)) || P.shiftCodes[Math.floor(rng() * P.shiftCodes.length)];
           if (nv === cur) continue;
           setCell(0, i, d1, nv, ch);
         }
@@ -665,7 +671,7 @@
     const C = coverOf(P, cfg, S, N, D);
     const minOfC = (c, d) => { const sc = cfg.shifts.find(x => x.c === c); return sc ? ((P.dayInfo[d].hol && sc.minHoliday != null) ? sc.minHoliday : sc.min) : 0; };
     const setOT = (i, d, v) => { const o = S.r0[i][d]; if (isShift(P, o)) { C.cov[o][d]--; if (cfg.nurses[i].senior) C.sen[o][d]--; } if (isShift(P, v)) { C.cov[v][d]++; if (cfg.nurses[i].senior) C.sen[v][d]++; } S.r0[i][d] = v; };
-    const canOT = (i, d) => !cfg.nurses[i].head && S.r0[i][d] === ZERO && !lockedAt(i, 0, d) && !isLeave(P, S.r1[i][d]);
+    const canOT = (i, d) => !cfg.nurses[i].head && !cfg.nurses[i].noOT && S.r0[i][d] === ZERO && !lockedAt(i, 0, d) && !isLeave(P, S.r1[i][d]);
     const hardOf = i => evalNurse(P, cfg, X, S, i, false).hard;
     let cur = combine(P, cfg, NU, C, D, X).total;
     const tryCommit = touchedList => {
@@ -685,7 +691,7 @@
         let done = false;
         for (const i of order([...Array(N).keys()])) {
           if (done) break;
-          if (!canOT(i, d) || S.r1[i][d] === c) continue;
+          if (!canOT(i, d) || S.r1[i][d] === c || (cfg.nurses[i].only && cfg.nurses[i].only !== c)) continue;
           const h0 = NU[i].hard;
           setOT(i, d, c);
           if (hardOf(i) <= h0) { if (tryCommit([i])) { done = true; break; } setOT(i, d, ZERO); continue; }
@@ -697,7 +703,7 @@
             if (hardOf(i) <= h0) {
               if (C.cov[ce][e] >= minOfC(ce, e) && tryCommit([i])) { done = true; break; }
               for (const j of order([...Array(N).keys()])) {
-                if (j === i || !canOT(j, e) || S.r1[j][e] === ce) continue;
+                if (j === i || !canOT(j, e) || S.r1[j][e] === ce || (cfg.nurses[j].only && cfg.nurses[j].only !== ce)) continue;
                 const hj = NU[j].hard;
                 setOT(j, e, ce);
                 if (hardOf(j) <= hj && tryCommit([i, j])) { done = true; break; }

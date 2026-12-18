@@ -181,6 +181,15 @@ function isHol(day) {
   const ov = M().override;
   return has(ov, day) ? !!ov[day] : baseHol(day);
 }
+// จำนวนคนต่อกะของแต่ละวัน: วันหยุด/เสาร์-อาทิตย์ใช้ค่า "วันหยุด" ถ้ากำหนดไว้ (เว้นว่าง = เท่าวันปกติ)
+const numOrNull = v => (v === '' || v == null || isNaN(+v)) ? null : Math.max(0, +v);
+const minHolOf = s => numOrNull(s.minH);
+const tgtHolOf = s => numOrNull(s.tgtH) ?? minHolOf(s);
+const minOn = (s, d) => (isHol(d + 1) && minHolOf(s) != null) ? minHolOf(s) : (+s.min || 0);
+const tgtOn = (s, d) => (isHol(d + 1) && tgtHolOf(s) != null) ? tgtHolOf(s) : (+s.tgt || 0);
+// เงื่อนไขรายบุคคล: ลงได้เฉพาะกะเดียว (เช่น รอง หนต./ป่วย/เตรียมคลอด) และ/หรือ ไม่รับ OT
+const onlyOf = n => (!isHead(n) && n.only && shiftOf(n.only)) ? n.only : '';
+const noOTOf = n => !isHead(n) && !!n.noOT;
 const holList = () => { const a = []; for (let d = 1; d <= DAYS(); d++) if (isHol(d)) a.push(d); return a; };
 function workDaysInMonth() { let n = 0; for (let d = 1; d <= DAYS(); d++) if (!isHol(d)) n++; return n; }
 function monthTarget() {
@@ -458,11 +467,11 @@ function render() {
 
   let f = '<tfoot>';
   DB.shifts.forEach(s => {
-    f += `<tr><td colspan="3" class="s1">รวม ${esc(s.n)} (${esc(s.c)}) เป้า ${s.tgt}${s.minSenior > 0 ? ` · อาวุโส ≥${s.minSenior}` : ''}</td>${showPrev ? `<td colspan="${PREV_SHOW}" class="prevf"></td>` : ''}`;
+    f += `<tr><td colspan="3" class="s1">รวม ${esc(s.n)} (${esc(s.c)}) เป้า ${s.tgt}${tgtHolOf(s) != null ? ` · หยุด ${tgtHolOf(s)}` : ''}${s.minSenior > 0 ? ` · อาวุโส ≥${s.minSenior}` : ''}</td>${showPrev ? `<td colspan="${PREV_SHOW}" class="prevf"></td>` : ''}`;
     for (let d = 0; d < D; d++) {
       const v = dayCount(d, s.c);
       const senOk = !(s.minSenior > 0) || seniorCount(d, s.c) >= s.minSenior;
-      const cls = (v < s.min || !senOk) ? 'tot-short' : v === s.tgt ? 'tot-ok' : 'tot-over';
+      const cls = (v < minOn(s, d) || !senOk) ? 'tot-short' : v === tgtOn(s, d) ? 'tot-ok' : 'tot-over';
       f += `<td class="${cls}" title="${senOk ? '' : 'ระดับอาวุโสไม่พอ'}">${v}${senOk ? '' : '*'}</td>`;
     }
     f += `<td colspan="6"></td></tr>`;
@@ -481,7 +490,7 @@ function nameCell(n) {
   }
   return `<td class="s2" rowspan="2"><div class="nm"><b ondblclick="startInline(${n.id})" title="${esc(n.name)} · ดับเบิลคลิกเพื่อแก้ไข">${esc(n.name)}</b>
       <button class="ed" onclick="startInline(${n.id})" title="แก้ไขชื่อ/ระดับ">✏️</button></div></td>
-    <td class="s3" rowspan="2"><span class="badge ${isHead(n) ? 'head' : ''}">${esc(n.pos)}</span></td>`;
+    <td class="s3" rowspan="2"><span class="badge ${isHead(n) ? 'head' : ''}">${esc(n.pos)}</span>${onlyOf(n) || noOTOf(n) ? `<div class="hint" style="font-size:10px;margin-top:2px;white-space:nowrap" title="เงื่อนไขรายบุคคล (ตั้งได้ที่ ⚙️ รายชื่อพยาบาล)">${onlyOf(n) ? 'เฉพาะ ' + esc(onlyOf(n)) : ''}${onlyOf(n) && noOTOf(n) ? ' · ' : ''}${noOTOf(n) ? 'ไม่มี OT' : ''}</div>` : ''}</td>`;
 }
 let BAD = new Set();
 function prevCellHTML(n, r, k, c, edited) {
@@ -503,13 +512,13 @@ function cellHTML(n, r, d, c) {
 function renderStats() {
   const D = DAYS();
   let short = 0;
-  for (let d = 0; d < D; d++) if (DB.shifts.some(s => dayCount(d, s.c) < s.min || (s.minSenior > 0 && seniorCount(d, s.c) < s.minSenior))) short++;
+  for (let d = 0; d < D; d++) if (DB.shifts.some(s => dayCount(d, s.c) < minOn(s, d) || (s.minSenior > 0 && seniorCount(d, s.c) < s.minSenior))) short++;
   const otTotal = DB.nurses.reduce((a, n) => a + payOf(n).otPay, 0);
   const payTotal = DB.nurses.reduce((a, n) => a + payOf(n).total, 0);
   document.getElementById('stats').innerHTML = `
     <span class="stat s-cyan">👩‍⚕️ พยาบาล<b>${DB.nurses.length}</b> คน</span>
     <span class="stat s-lime">📅 วันทำการเดือนนี้<b>${workDaysInMonth()}</b>/${D}</span>
-    ${DB.shifts.map(s => `<span class="stat" style="color:${s.col};border-color:${s.col}88">${esc(s.n)}/วัน<b>${s.tgt}</b></span>`).join('')}
+    ${DB.shifts.map(s => `<span class="stat" style="color:${s.col};border-color:${s.col}88">${esc(s.n)}/วัน<b>${s.tgt}</b>${tgtHolOf(s) != null ? `<small style="opacity:.75"> · หยุด ${tgtHolOf(s)}</small>` : ''}</span>`).join('')}
     ${short ? `<span class="stat s-red">⚠️ วันขาดเวร<b>${short}</b></span><button class="btn danger mini" style="padding:5px 10px" onclick="openDiagnose()">🔍 ทำไมยังไม่ครบ?</button>` : `<span class="stat s-lime">✅ ครบทุกวัน</span>`}
     ${(() => { const ps = patStats(); return ps && ps.tot ? `<span class="stat ${ps.ok === ps.tot ? 's-lime' : 's-cyan'}" title="ชุดเวรที่เรียงตามแบบ ${ps.pat.join('-')}">🔁 ชุด ${ps.pat.join('-')}<b>${ps.ok}/${ps.tot}</b></span>` : ''; })()}
     ${(() => { const q = reqStats(); return q.tot ? `<span class="stat ${q.met === q.tot ? 's-lime' : 's-mag'}" title="คำขอที่ทำตามได้">📝 คำขอ<b>${q.met}/${q.tot}</b></span>` : ''; })()}
@@ -622,9 +631,14 @@ function buildCfg() {
     seed: 7, year: DB.cur.y, month: DB.cur.m, days: D,
     holidays: holList(), offWeekdays: [], holidayMain: true,
     headShift: hs,
-    shifts: DB.shifts.map(s => ({ c: s.c, n: s.n, ...parseT(s.t), norm: +s.norm || 0, ot: +s.ot || 0, min: +s.min || 0, tgt: +s.tgt || 0, minSenior: +s.minSenior || 0 })),
+    shifts: DB.shifts.map(s => {
+      const o = { c: s.c, n: s.n, ...parseT(s.t), norm: +s.norm || 0, ot: +s.ot || 0, min: +s.min || 0, tgt: +s.tgt || 0, minSenior: +s.minSenior || 0 };
+      if (minHolOf(s) != null) o.minHoliday = minHolOf(s);
+      if (tgtHolOf(s) != null) o.tgtHoliday = tgtHolOf(s);
+      return o;
+    }),
     leaves: DB.leaves.map(l => ({ c: l.c, n: l.n, pay: +l.pay || 0 })),
-    nurses: DB.nurses.map(n => ({ id: n.id, name: n.name, pos: n.pos, head: isHead(n), senior: isSenior(n), noDouble: !DOUBLE_OK.includes(n.pos), target: nurseTarget(n) })),
+    nurses: DB.nurses.map(n => ({ id: n.id, name: n.name, pos: n.pos, head: isHead(n), senior: isSenior(n), noDouble: !DOUBLE_OK.includes(n.pos) || !!onlyOf(n), only: onlyOf(n) || null, noOT: noOTOf(n), target: nurseTarget(n) })),
     rules: derivedRules(),
     pattern: patternArr(),
     patternWeight: DB.rules.patternMode === 'flex' ? 150 : 500,
@@ -847,7 +861,7 @@ function setShift(k, f, v) {
     if (DB.shifts.some((x, j) => j !== k && x.c === v) || leaveOf(v) || v === '0') { toast('⚠️ รหัสนี้ใช้แล้ว', 'warn'); return renderDrawer(); }
     renameCode(s.c, v);
   }
-  s[f] = ['norm','ot','min','tgt','minSenior'].includes(f) ? Math.max(0, +v || 0) : v;
+  s[f] = ['minH', 'tgtH'].includes(f) ? numOrNull(v) : ['norm','ot','min','tgt','minSenior'].includes(f) ? Math.max(0, +v || 0) : v;
   markCustom(); render(); renderDrawer();
 }
 function renameCode(oldC, newC) {
@@ -896,12 +910,15 @@ function renderDrawer() {
   </div>
 
   <div class="sec"><h4>👩‍⚕️ รายชื่อพยาบาล · ระดับ</h4>
-    <p class="hint" style="margin-bottom:6px">แก้ชื่อ/ระดับได้ทันที · เป้าเว้นว่าง = ใช้เป้าของเดือน · หนต. ลงกะของ หนต. ทุกวันทำการ ไม่มี OT · PN/NA ไม่ควงเวร</p>
-    <table><tr><th>#</th><th>ชื่อ-สกุล</th><th>ระดับ</th><th>เป้า</th><th></th></tr>
+    <p class="hint" style="margin-bottom:6px">แก้ชื่อ/ระดับได้ทันที · เป้าเว้นว่าง = ใช้เป้าของเดือน · หนต. ลงกะของ หนต. ทุกวันทำการ ไม่มี OT · PN/NA ไม่ควงเวร<br>
+      <b>กะที่ลงได้</b> = ล็อกให้บางคนลงกะเดียว (เช่น รอง หนต. · ป่วย · เตรียมคลอด) ทั้งวันทำการและ OT · ติ๊ก <b>ไม่มี OT</b> ถ้าไม่ให้รับ OT</p>
+    <table><tr><th>#</th><th>ชื่อ-สกุล</th><th>ระดับ</th><th>เป้า</th><th>กะที่ลงได้</th><th></th></tr>
     ${DB.nurses.map((n, i) => `<tr><td>${i + 1}</td>
       <td><input type="text" value="${esc(n.name)}" onchange="if(this.value.trim()){setNurse(${n.id},{name:this.value.trim()});render()}"></td>
       <td><select onchange="setNurse(${n.id},{pos:this.value});render();renderDrawer()">${opt(LEVELS, n.pos)}</select></td>
       <td><input type="number" min="0" max="31" style="width:52px" placeholder="${monthTarget()}" value="${n.target ?? ''}" onchange="setNurse(${n.id},{target:this.value===''?null:+this.value});render()"></td>
+      <td style="white-space:nowrap">${isHead(n) ? '<span class="hint">กะ หนต.</span>' : `<select style="width:84px" onchange="setNurse(${n.id},{only:this.value});render()"><option value="">ทุกกะ</option>${DB.shifts.map(s => `<option value="${esc(s.c)}" ${onlyOf(n) === s.c ? 'selected' : ''}>เฉพาะ ${esc(s.c)}</option>`).join('')}</select>
+        <label class="hint" style="display:inline-flex;align-items:center;gap:2px;margin-left:4px"><input type="checkbox" ${n.noOT ? 'checked' : ''} onchange="setNurse(${n.id},{noOT:this.checked});render()">ไม่มี OT</label>`}</td>
       <td style="white-space:nowrap"><button class="btn ghost mini" onclick="moveNurse(${n.id},-1)">▲</button><button class="btn ghost mini" onclick="moveNurse(${n.id},1)">▼</button><button class="btn danger mini" onclick="removeNurse(${n.id})">ลบ</button></td></tr>`).join('')}
     </table>
     <div class="row" style="margin-top:8px"><input type="text" id="newName" placeholder="ชื่อ-สกุล" style="flex:1" onkeydown="if(event.key==='Enter')addNurse()">
@@ -924,6 +941,15 @@ function renderDrawer() {
       <td style="white-space:nowrap"><input type="color" class="colorin" value="${s.col}" onchange="setShift(${k},'col',this.value)"><button class="btn danger mini" onclick="removeShift(${k})">ลบ</button></td></tr>`).join('')}
     </table>
     <div class="row" style="margin-top:8px"><button class="btn" onclick="addShift()">+ เพิ่มกะ</button><span class="hint">ค่าเวร = แถวล่าง (เวรทำการ) · OT = แถวบน · ใส่ 0 ได้ · กะแรกคือกะของ หนต.</span></div>
+  </div>
+
+  <div class="sec"><h4>📅 คนต่อกะ ในวันหยุด / เสาร์-อาทิตย์</h4>
+    <p class="hint" style="margin-bottom:6px">ใช้กับทุกวันที่เป็นสีแดง (เสาร์-อาทิตย์ วันหยุดราชการ และวันที่กดเปลี่ยนเป็นวันหยุด) · เว้นว่าง = เท่าวันปกติ · ใส่แค่ขั้นต่ำ เป้าจะเท่าขั้นต่ำ</p>
+    <table><tr><th>กะ</th><th>วันปกติ (ขั้นต่ำ/เป้า)</th><th>วันหยุด ขั้นต่ำ</th><th>วันหยุด เป้า</th></tr>
+    ${DB.shifts.map((s, k) => `<tr><td><b style="color:${s.col}">${esc(s.c)}</b> ${esc(s.n)}</td><td class="hint">${s.min} / ${s.tgt}</td>
+      <td><input type="number" min="0" style="width:56px" placeholder="${s.min}" value="${minHolOf(s) ?? ''}" onchange="setShift(${k},'minH',this.value)"></td>
+      <td><input type="number" min="0" style="width:56px" placeholder="${minHolOf(s) ?? s.tgt}" value="${numOrNull(s.tgtH) ?? ''}" onchange="setShift(${k},'tgtH',this.value)"></td></tr>`).join('')}
+    </table>
   </div>
 
   <div class="sec"><h4>🏖️ การลา (นับเป็นวันทำการ)</h4>
@@ -1099,7 +1125,7 @@ function exportExcel() {
   const a3 = [[`ความครอบคลุมรายวัน · ${monthName}`], ['กะ', 'ขั้นต่ำ', 'เป้า', ...days, 'วันที่ขาด']];
   DB.shifts.forEach(s => {
     const vals = days.map((_, d) => dayCount(d, s.c));
-    a3.push([`${s.c} ${s.n}`, s.min, s.tgt, ...vals, vals.filter(v => v < s.min).length]);
+    a3.push([`${s.c} ${s.n}`, s.min + (minHolOf(s) != null ? ` (หยุด ${minHolOf(s)})` : ''), s.tgt + (tgtHolOf(s) != null ? ` (หยุด ${tgtHolOf(s)})` : ''), ...vals, vals.filter((v, d) => v < minOn(s, d)).length]);
     if (s.minSenior > 0) {
       const sv = days.map((_, d) => seniorCount(d, s.c));
       a3.push([`  อาวุโส ${DB.seniorLevel}+ ใน ${s.c}`, s.minSenior, '', ...sv, sv.filter(v => v < s.minSenior).length]);
@@ -1118,8 +1144,8 @@ function exportExcel() {
     ['วันทำการในสัปดาห์', DB.workWeekdays.slice().sort().map(w => WD_FULL[w]).join(', ')],
     ['วันหยุดเดือนนี้', holList().map(d => d + (holidayName(d) ? ` ${holidayName(d)}` : '')).join(', ') || '-'], ['กะของ หนต.', headShiftCode()],
     ['วันทำการเดือนนี้', workDaysInMonth()], ['เป้าวันทำการ/คน', monthTarget()], [],
-    ['กะ', 'ชื่อ', 'เวลา', 'ขั้นต่ำ', 'เป้า', 'อาวุโสขั้นต่ำ', 'ค่าเวร (บาท)', 'OT (บาท)'],
-    ...DB.shifts.map(s => [s.c, s.n, s.t, s.min, s.tgt, s.minSenior || 0, +s.norm || 0, +s.ot || 0]), [],
+    ['กะ', 'ชื่อ', 'เวลา', 'ขั้นต่ำ', 'เป้า', 'อาวุโสขั้นต่ำ', 'ค่าเวร (บาท)', 'OT (บาท)', 'ขั้นต่ำวันหยุด', 'เป้าวันหยุด'],
+    ...DB.shifts.map(s => [s.c, s.n, s.t, s.min, s.tgt, s.minSenior || 0, +s.norm || 0, +s.ot || 0, minHolOf(s) ?? '', tgtHolOf(s) ?? '']), [],
     ['ประเภทลา', 'ชื่อ', 'บาท/วัน'], ...DB.leaves.map(l => [l.c, l.n, +l.pay || 0]), [],
     ['กฎ', 'ค่า'],
     ['ห้ามดึกต่อเช้า', R.noNightToMorning ? 'ใช่' : 'ไม่'], ['อนุญาตควงเวร (L1–L5)', R.allowDouble ? 'ใช่' : 'ไม่'],
