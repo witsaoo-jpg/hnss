@@ -70,13 +70,13 @@
   // request: ค่าปรับต่อคำขอที่ทำตามไม่ได้ (น้อยกว่าคนขาดเวร แต่มากกว่าค่า OT)
   // pattern: ค่าปรับต่อช่องที่ไม่ตรงชุดเวร (เช่น ด-ด-บ-บ)
   // cluster: ค่าปรับต่อวันที่กะเดียวกันติดกันเกิน 2 วัน · spread: ค่าปรับเมื่อกะใดกองอยู่ช่วงเดียวของเดือน · fairShift: จำนวนแต่ละกะต่างกันระหว่างคน
-  const W = { hard: 10000, deficit: 5000, request: 3000, pattern: 500, otEach: 400, excess: 60, fairNight: 120, fairOT: 60, cluster: 150, spread: 40, fairShift: 150, fairPaid: 600, fairPaidShift: 200 };
+  const W = { hard: 10000, deficit: 5000, request: 3000, pattern: 500, otEach: 400, excess: 60, fairNight: 120, fairOT: 60, cluster: 150, spread: 40, fairShift: 150, fairPaid: 600, fairPaidShift: 200, learn: 200 };
 
   /* ความหมายของหมวดกฎแข็ง (ใช้อธิบายเหตุผลให้ผู้ใช้) */
   const RULE_TH = {
     target: 'วันทำการไม่ตรงเป้า', head: 'กฎ หนต.', otOff: 'ปิด OT อยู่', holiday: 'หนต. ลงวันหยุดไม่ได้', only: 'ลงได้เฉพาะกะที่กำหนด / ไม่รับ OT (รายบุคคล)',
     double: 'ควงเวรไม่ได้ (คู่กะ/ระดับ)', pair: 'ห้ามดึกต่อเช้า', dbl2: 'ห้ามควง 2 วันติด',
-    streak: 'ทำงานติดกันเกินกำหนด', run: 'เวรดึกติดกันเกินกำหนด', rest: 'พักไม่พอ/เวลาซ้อน', lock: 'ช่องที่ล็อก',
+    streak: 'ทำงานติดกันเกินกำหนด', run: 'เวรดึกติดกันเกินกำหนด', restN: 'ต้องหยุดหลังลงดึก 2 เวร', rest: 'พักไม่พอ/เวลาซ้อน', lock: 'ช่องที่ล็อก',
   };
 
   /* ชุดเวรแบบหัวหน้าหอ เช่น ด-ด-บ-บ: วัดว่าแถวเวรหลักเรียงเป็นชุดตามแบบหรือไม่ (ต่อเนื่องจากเดือนก่อน) */
@@ -187,6 +187,15 @@
       sh[c] = cnt;
       if (X.doSpread && cnt > 1) { const m = cnt / 4; for (const b of blk) spread += (b - m) * (b - m); }
     }
+    // หยุด 1 วันหลังลงดึกติดกันตั้งแต่ 2 เวร (นับรวม OT · ต่อจากเดือนก่อน)
+    if (cfg.rules.restAfterNights) {
+      const NC = cfg.rules.nightCodes || P.shiftCodes.filter(c => P.shiftMap[c].start >= 19 || P.shiftMap[c].start < 5);
+      let nr = 0;
+      for (let t = 0; t + 1 < K + D; t++) {
+        nr = L[t].some(c => NC.includes(c)) ? nr + 1 : 0;
+        if (nr >= 2 && t + 1 >= K && !L[t + 1].some(c => NC.includes(c)) && L[t + 1].length > 0) H('restN');
+      }
+    }
     // ซ้อนเวลา / พักขั้นต่ำ
     const list = [];
     for (let t = 0; t < K + D; t++) for (const c of L[t]) list.push([startAbs(P, t - K, c), endAbs(P, t - K, c), t >= K]);
@@ -206,7 +215,15 @@
       else if (q.t === 'N') miss = a === q.c || b === q.c;
       if (miss) reqMiss++;
     }
-    return { hard, by, patMiss, otBaht, night, ot, sh, cluster, spread, reqMiss, paid, paidBy };
+    // สิ่งที่เรียนรู้จากเดือนก่อนๆ: คะแนนความชอบ (วันในสัปดาห์ × กะ) ของคนนี้ · บวก = ชอบ → ลดค่าปรับ
+    let learn = 0;
+    const LP = cfg.learn && cfg.learn[i];
+    if (LP) for (let d = 0; d < D; d++) {
+      const pw = LP[P.dayInfo[d].wd]; if (!pw) continue;
+      if (isShift(P, r0[d]) && pw[r0[d]]) learn -= pw[r0[d]];
+      if (isShift(P, r1[d]) && pw[r1[d]]) learn -= pw[r1[d]];
+    }
+    return { hard, by, patMiss, otBaht, night, ot, sh, cluster, spread, reqMiss, paid, paidBy, learn };
   }
 
   // จำนวนคนต่อกะต่อวัน (cov) และคนอาวุโส (sen)
@@ -228,11 +245,11 @@
 
   // รวมค่าปรับทุกคน + ความครบของเวร + ความเป็นธรรม
   function combine(P, cfg, NU, C, D, X) {
-    let hard = 0, otBaht = 0, reqMiss = 0, patMiss = 0, cluster = 0, spread = 0, deficit = 0, excess = 0;
+    let hard = 0, otBaht = 0, reqMiss = 0, patMiss = 0, cluster = 0, spread = 0, deficit = 0, excess = 0, learn = 0;
     const by = {}, nightCnt = [], otCnt = [], sh = {}, paidCnt = [], paidSh = {};
     P.shiftCodes.forEach(c => { sh[c] = []; paidSh[c] = []; });
     NU.forEach((o, i) => {
-      hard += o.hard; otBaht += o.otBaht; reqMiss += o.reqMiss; patMiss += o.patMiss; cluster += o.cluster; spread += o.spread;
+      hard += o.hard; otBaht += o.otBaht; learn += o.learn || 0; reqMiss += o.reqMiss; patMiss += o.patMiss; cluster += o.cluster; spread += o.spread;
       otCnt.push(o.ot);
       if (!fixedN(cfg.nurses[i])) {
         nightCnt.push(o.night); paidCnt.push(o.paid);
@@ -255,7 +272,7 @@
     let fair = varOf(nightCnt) * W.fairNight + varOf(otCnt) * W.fairOT + varOf(paidCnt) * W.fairPaid;
     for (const c of P.shiftCodes) if (P.shiftMap[c].norm > 0) fair += varOf(paidSh[c]) * W.fairPaidShift;
     if (X.doSpread) for (const c of P.shiftCodes) fair += varOf(sh[c]) * W.fairShift;
-    fair += cluster * W.cluster + spread * W.spread;
+    fair += cluster * W.cluster + spread * W.spread + learn * W.learn;
     const otTotal = otCnt.reduce((a, b) => a + b, 0);
     const total = hard + deficit * W.deficit + otBaht + otTotal * W.otEach + excess * W.excess + fair + reqMiss * W.request + patMiss * (cfg.patternWeight || W.pattern);
     return { total, hard, deficit, excess, otBaht, fair, reqMiss, patMiss, cluster, by };
@@ -799,16 +816,23 @@
       if (opts.T0) res = anneal(P, cfg, S0, N, D, rng, { iters: per, T0: opts.T0, T1: opts.T1 });
       else {
         const sp = opts.split || 0.55, it1 = Math.floor(per * sp), it2 = per - it1;
-        if (opts.strategy === 'pattern') {
+        if (opts.strategy === 'mix') {
+          // แบบ C: วางชุดเวรก่อน → ค้นหากว้างให้คนครบ (เริ่มจากตารางที่มีชุดเวรแล้ว) → ขัดเกลาโดยห้ามคนขาดเพิ่ม
+          const f1 = opts.m1 || 0.35, f2 = opts.m2 || 0.35;
+          const a = anneal(P, cfg, S0, N, D, rng, { iters: Math.floor(per * f1), T0: 300, T1: 0.5 });
+          const b = anneal(P, cfg, clone(a.best.S), N, D, rng, { iters: Math.floor(per * f2), T0: opts.cT0 || 1500, T1: 1, loose: opts.cLoose !== false });
+          repair(P, cfg, b.best.S, N, D, rng);
+          res = anneal(P, cfg, clone(b.best.S), N, D, rng, { iters: Math.floor(per * (1 - f1 - f2)), T0: opts.pT0 || 300, T1: 0.5, lexi: true });
+        } else if (opts.strategy === 'pattern') {
           // แบบ A: วางชุดเวรให้สวยก่อน → เติมช่องที่ขาด (ยอมแยกชุด แต่ห้ามคนขาดเพิ่ม/ผิดกฎ)
           const a = anneal(P, cfg, S0, N, D, rng, { iters: it1, T0: 300, T1: 0.5 });
           repair(P, cfg, a.best.S, N, D, rng);
           res = anneal(P, cfg, clone(a.best.S), N, D, rng, { iters: it2, T0: 1000, T1: 0.5, lexi: true, loose: true });
         } else {
           // แบบ B (ค่าตั้งต้น): ให้คนครบทุกกะก่อน (ค้นหากว้าง) → ขัดเกลาชุดเวร/การกระจายเวร โดยห้ามคนขาดเพิ่ม/ผิดกฎ
-          const a = anneal(P, cfg, S0, N, D, rng, { iters: it1, T0: 2000, T1: 1, loose: true });
+          const a = anneal(P, cfg, S0, N, D, rng, { iters: it1, T0: opts.cT0 || 2000, T1: 1, loose: opts.cLoose !== false });
           repair(P, cfg, a.best.S, N, D, rng);
-          res = anneal(P, cfg, clone(a.best.S), N, D, rng, { iters: it2, T0: 300, T1: 0.5, lexi: true });
+          res = anneal(P, cfg, clone(a.best.S), N, D, rng, { iters: it2, T0: opts.pT0 || 300, T1: 0.5, lexi: true });
         }
       }
       if (opts.repair !== false) {                       // เก็บตกช่องที่ยังขาดด้วย OT
