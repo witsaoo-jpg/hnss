@@ -63,9 +63,9 @@ function buildRosterSheet(wb) {
   const C0 = 4, CL = C0 + D - 1;                     // คอลัมน์วันที่ D..
   const S = { bd: CL + 1, bdPay: CL + 2, ot: CL + 3, otPay: CL + 4, work: CL + 5, total: CL + 6 };
   const LAST = S.total;
-  ws.columns = [{ width: 5 }, { width: 25 }, { width: 10.5 },
+  ws.columns = [{ width: 5 }, { width: 30 }, { width: 10.5 },
     ...Array.from({ length: D }, () => ({ width: 4.3 })),
-    { width: 7.5 }, { width: 10 }, { width: 7.5 }, { width: 10 }, { width: 8.5 }, { width: 11 }];
+    { width: 7.5 }, { width: 10 }, { width: 7.5 }, { width: 10 }, { width: 11 }, { width: 11 }];
   const font = (o = {}) => ({ name: F, size: 14, ...o });
   const center = { horizontal: 'center', vertical: 'middle', wrapText: true };
   const box = (cell, b = {}) => { cell.border = { top: XL.thin, left: XL.thin, bottom: XL.thin, right: XL.thin, ...b }; };
@@ -84,7 +84,7 @@ function buildRosterSheet(wb) {
   Object.assign(ws.getCell(3, 1), { value: rateLine(), font: font({ size: 14, color: { argb: 'FF404040' } }), alignment: center });
 
   /* หัวตาราง 2 แถว */
-  const HEAD = 'FFD9E2F3', HOLH = 'FFFCE4E4', HOLC = 'FFF2F2F2';
+  const HEAD = 'FFD9E2F3', HOLH = 'FFFCE4E4', HOLC = 'FFFDF0F0', HOLT = 'FFF8CBCB';
   const head = (r, c, v, o = {}) => { const cell = ws.getCell(r, c); cell.value = v; cell.font = font({ bold: true, size: o.size || 14, color: { argb: o.red ? 'FFC00000' : 'FF1F3864' } }); cell.alignment = center; cell.fill = XL.fill(o.fill || HEAD); box(cell); return cell; };
   [[1, 'ที่'], [2, 'ชื่อ - สกุล'], [3, 'ตำแหน่ง']].forEach(([c, v]) => { ws.mergeCells(4, c, 5, c); head(4, c, v); box(ws.getCell(5, c)); });
   for (let d = 1; d <= D; d++) {
@@ -98,14 +98,14 @@ function buildRosterSheet(wb) {
    [S.work, 'วันทำการ', '(วัน)'], [S.total, 'รวมได้รับ', '(บาท)']].forEach(([c, a, b]) => { head(4, c, a, { size: 13 }); head(5, c, b, { size: 12 }); });
   ws.getRow(4).height = 22; ws.getRow(5).height = 20;
 
-  /* รายชื่อ: แถวหลัก (เวรทำการ) + แถว OT */
+  /* รายชื่อ: คนละ 2 แถว — แถวบน = OT · แถวล่าง = เวรทำการ (เหมือนบนหน้าจอ) */
   const shiftFill = c => { const s = shiftOf(c), l = leaveOf(c); if (!X.color) return null; return s ? XL.tint(s.col, 0.72) : l ? XL.tint(l.col, 0.75) : null; };
   const R0 = 6;
   DB.nurses.forEach((n, i) => {
-    const rm = R0 + i * 2, ro = rm + 1, r = row(n), p = payOf(n), headN = isHead(n);
-    ws.mergeCells(rm, 1, ro, 1); ws.mergeCells(rm, 2, ro, 2);
-    Object.assign(ws.getCell(rm, 1), { value: i + 1, font: font({ size: 15 }), alignment: center });
-    Object.assign(ws.getCell(rm, 2), { value: n.name, font: font({ size: 15 }), alignment: { vertical: 'middle', horizontal: 'left', indent: 1 } });
+    const ro = R0 + i * 2, rm = ro + 1, r = row(n), p = payOf(n), headN = isHead(n);
+    ws.mergeCells(ro, 1, rm, 1); ws.mergeCells(ro, 2, rm, 2);
+    Object.assign(ws.getCell(ro, 1), { value: i + 1, font: font({ size: 15 }), alignment: center });
+    Object.assign(ws.getCell(ro, 2), { value: n.name, font: font({ size: 15 }), alignment: { vertical: 'middle', horizontal: 'left', indent: 1, wrapText: true } });
     Object.assign(ws.getCell(rm, 3), { value: posLabel(n.pos), font: font({ size: 13, bold: headN }), alignment: center });
     Object.assign(ws.getCell(ro, 3), { value: headN ? '' : 'OT', font: font({ size: 11, color: { argb: 'FFC00000' } }), alignment: center });
     for (let d = 0; d < D; d++) {
@@ -118,8 +118,8 @@ function buildRosterSheet(wb) {
       const fm = vm ? shiftFill(vm) : null, fo = vo ? shiftFill(vo) : null;
       cm.fill = XL.fill(fm || (hol ? HOLC : 'FFFFFFFF'));
       co.fill = XL.fill(headN ? 'FFEDEDED' : (fo || (hol ? HOLC : 'FFFFFFFF')));
-      cm.border = { top: XL.thin, left: XL.thin, right: XL.thin, bottom: XL.hair };
-      co.border = { top: XL.hair, left: XL.thin, right: XL.thin, bottom: XL.thin };
+      co.border = { top: XL.thin, left: XL.thin, right: XL.thin, bottom: XL.hair };
+      cm.border = { top: XL.hair, left: XL.thin, right: XL.thin, bottom: XL.thin };
     }
     const mRange = `${XL.col(C0)}${rm}:${XL.col(CL)}${rm}`, oRange = `${XL.col(C0)}${ro}:${XL.col(CL)}${ro}`;
     const cnt = (rg, codes, mult) => codes.length ? codes.map(s => `COUNTIF(${rg},"${s.c}")${mult ? '*' + (+mult(s) || 0) : ''}`).join('+') : '0';
@@ -140,11 +140,11 @@ function buildRosterSheet(wb) {
     }
     [S.bd, S.bdPay].forEach(c => box(ws.getCell(ro, c)));
     [S.ot, S.otPay].forEach(c => box(ws.getCell(rm, c)));
-    ws.mergeCells(rm, S.work, ro, S.work); ws.mergeCells(rm, S.total, ro, S.total);
+    ws.mergeCells(ro, S.work, rm, S.work); ws.mergeCells(ro, S.total, rm, S.total);
     const tg = nurseTarget(n);
-    set(rm, S.work, cnt(mRange, [...DB.shifts, ...DB.leaves]), p.work, { bold: true, color: p.work === tg ? 'FF00602B' : 'FFC00000' });
-    const totF = `${XL.col(S.bdPay)}${rm}+${XL.col(S.otPay)}${ro}${leavePayF ? '+' + leavePayF : ''}`;
-    set(rm, S.total, totF, p.total, { bold: true, fmt: '#,##0', fill: 'FFE2EFDA' });
+    set(ro, S.work, cnt(mRange, [...DB.shifts, ...DB.leaves]), p.work, { bold: true, color: p.work === tg ? 'FF00602B' : 'FFC00000' });
+    const totF = `SUM(${XL.col(S.bdPay)}${rm},${XL.col(S.otPay)}${ro})${leavePayF ? '+' + leavePayF : ''}`;
+    set(ro, S.total, totF, p.total, { bold: true, fmt: '#,##0', fill: 'FFE2EFDA' });
     [1, 2, 3].forEach(c => { box(ws.getCell(rm, c)); box(ws.getCell(ro, c)); });
     ws.getRow(rm).height = 21; ws.getRow(ro).height = 19;
   });
@@ -163,7 +163,8 @@ function buildRosterSheet(wb) {
       cell.value = { formula: `COUNTIF(${L}${R0}:${L}${RE},"${s.c}")`, result: v };
       cell.font = font({ size: 12, bold: true, color: { argb: short || senBad ? 'FFC00000' : 'FF00602B' } });
       cell.alignment = center; box(cell);
-      if (short || senBad) cell.fill = XL.fill('FFFFC7CE');
+      cell.fill = XL.fill(isHol(d + 1) ? HOLT : 'FFFFFFFF');           // วันหยุดไฮไลท์ต่อเนื่องลงมาจากหัววันที่
+      if (short || senBad) { cell.fill = XL.fill('FFC00000'); cell.font = font({ size: 12, bold: true, color: { argb: 'FFFFFFFF' } }); }
     }
     rr++;
   });
@@ -204,7 +205,7 @@ function buildRosterSheet(wb) {
   ws.mergeCells(rr, 1, rr, LAST);
   const legend = 'สัญลักษณ์:  ' + DB.shifts.map(s => `${s.c} = ${s.n} ${s.t}`).join('   ·   ')
     + '   ·   ' + DB.leaves.map(l => `${l.c} = ${l.n}`).join('   ·   ')
-    + '   ·   แถวสีแดง = OT   ·   ช่องสีเทา = วันหยุด';
+    + '   ·   แถวบน (สีแดง) = OT   ·   แถวล่าง = เวรทำการ   ·   แถบสีชมพู = วันหยุด';
   Object.assign(ws.getCell(rr, 1), { value: legend, font: font({ size: 12, color: { argb: 'FF404040' } }), alignment: { vertical: 'middle', horizontal: 'left', wrapText: true } });
   ws.getRow(rr).height = 22;
 
@@ -275,7 +276,7 @@ async function exportExcelPretty() {
   try {
     const D = DAYS(), monthName = `${MONTHS_TH[DB.cur.m]} ${DB.cur.y + 543}`;
     const wb = new ExcelJS.Workbook();
-    wb.creator = 'ระบบจัดตารางเวรพยาบาล AI · Witsanukorn Oya';
+    wb.creator = 'ระบบจัดตารางเวรอัจฉริยะ · Witsanukorn Oya';
     wb.created = new Date();
     buildRosterSheet(wb);
 
@@ -314,8 +315,8 @@ async function exportExcelPretty() {
       cellStyle: (c, i, k, v) => {
         const s = DB.shifts[i];
         if (k >= 4 && k < 4 + D) {
-          if (isHol(k - 3)) c.fill = XL.fill('FFF2F2F2');
-          if (v < minOn(s, k - 4)) { c.fill = XL.fill('FFFFC7CE'); c.font = { ...c.font, color: { argb: 'FFC00000' }, bold: true }; }
+          if (isHol(k - 3)) c.fill = XL.fill('FFF8CBCB');
+          if (v < minOn(s, k - 4)) { c.fill = XL.fill('FFC00000'); c.font = { ...c.font, color: { argb: 'FFFFFFFF' }, bold: true }; }
         }
       },
     });
@@ -333,7 +334,7 @@ async function exportExcelPretty() {
       ...DB.leaves.map(l => [`ลา ${l.c} · ${l.n}`, `${l.pay} บาท/วัน (นับเป็นวันทำการ)`]),
       ['ห้ามดึกต่อเช้า', R.noNightToMorning ? 'ใช่' : 'ไม่'], ['ควงเวรได้ (L1–L5)', R.allowDouble ? 'ใช่' : 'ไม่'],
       ['ห้ามควง 2 วันติด', R.noDoubleTwoDays ? 'ใช่' : 'ไม่'], ['ทำงานติดกันสูงสุด', R.maxConsec ? `${R.maxConsec} เวร (วันควง = 2)` : 'ไม่จำกัด'],
-      ['พักขั้นต่ำ', R.minRest ? `${R.minRest} ชม.` : 'ปิด'], ['เปิด OT', R.otEnabled ? 'ใช่' : 'ไม่'], ['ระดับอาวุโสตั้งแต่', DB.seniorLevel],
+      ['พักขั้นต่ำ', R.minRest ? `${R.minRest} ชม.` : 'ปิด'], ['เปิด OT', R.otEnabled ? 'ใช่' : 'ไม่'], ['ใช้เวรเช้าเป็น OT ก่อน', R.otMorningFirst !== false ? 'ใช่' : 'ไม่'], ['ระดับอาวุโสตั้งแต่', DB.seniorLevel],
     ];
     addTableSheet(wb, 'การตั้งค่า', 'การตั้งค่าที่ใช้จัดตารางนี้', ['หัวข้อ', 'ค่า'], rows4, [30, 90], { portrait: true });
 

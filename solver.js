@@ -70,7 +70,7 @@
   // request: ค่าปรับต่อคำขอที่ทำตามไม่ได้ (น้อยกว่าคนขาดเวร แต่มากกว่าค่า OT)
   // pattern: ค่าปรับต่อช่องที่ไม่ตรงชุดเวร (เช่น ด-ด-บ-บ)
   // cluster: ค่าปรับต่อวันที่กะเดียวกันติดกันเกิน 2 วัน · spread: ค่าปรับเมื่อกะใดกองอยู่ช่วงเดียวของเดือน · fairShift: จำนวนแต่ละกะต่างกันระหว่างคน
-  const W = { hard: 10000, deficit: 5000, request: 3000, pattern: 500, otEach: 400, excess: 60, fairNight: 120, fairOT: 60, cluster: 150, spread: 40, fairShift: 150, fairPaid: 600, fairPaidShift: 200, learn: 200 };
+  const W = { hard: 10000, deficit: 5000, request: 3000, pattern: 500, otEach: 400, excess: 60, fairNight: 120, fairOT: 60, cluster: 150, spread: 40, fairShift: 150, fairPaid: 600, fairPaidShift: 200, learn: 200, otLate: 1200 };
 
   /* ความหมายของหมวดกฎแข็ง (ใช้อธิบายเหตุผลให้ผู้ใช้) */
   const RULE_TH = {
@@ -116,7 +116,7 @@
     let hard = 0;
     const H = (k, n) => { n = n || 1; if (by) by[k] = (by[k] || 0) + n; hard += n * W.hard; };
     for (const lk of X.locks[i]) if ((lk.row === 1 ? r1 : r0)[lk.d] !== lk.v) H('lock');
-    let mainWork = 0, otBaht = 0, night = 0, ot = 0, patMiss = 0, cluster = 0, spread = 0, reqMiss = 0, paid = 0;
+    let mainWork = 0, otBaht = 0, night = 0, ot = 0, patMiss = 0, cluster = 0, spread = 0, reqMiss = 0, paid = 0, otLate = 0;
     const sh = {}, paidBy = {};
     for (let d = 0; d < D; d++) { const v = r1[d]; if (isShift(P, v) || isLeave(P, v)) mainWork++; }
     if (mainWork !== (nur.target || 0)) H('target', Math.abs(mainWork - (nur.target || 0)));
@@ -143,6 +143,7 @@
         if (nur.noOT || (nur.only && a !== nur.only)) H('only');
         if (!cfg.rules.otEnabled) H('otOff');
         otBaht += P.shiftMap[a].ot; ot++;
+        if (cfg.otFirst && a !== cfg.otFirst && !nur.only) otLate++;   // OT ที่ไม่ใช่เวรเช้า (ใช้เมื่อเวรเช้าไม่พอเท่านั้น)
       }
       if (isShift(P, b)) {                       // แถวล่าง = วันทำการ
         arr.push(b);
@@ -223,7 +224,7 @@
       if (isShift(P, r0[d]) && pw[r0[d]]) learn -= pw[r0[d]];
       if (isShift(P, r1[d]) && pw[r1[d]]) learn -= pw[r1[d]];
     }
-    return { hard, by, patMiss, otBaht, night, ot, sh, cluster, spread, reqMiss, paid, paidBy, learn };
+    return { hard, by, patMiss, otBaht, night, ot, sh, cluster, spread, reqMiss, paid, paidBy, learn, otLate };
   }
 
   // จำนวนคนต่อกะต่อวัน (cov) และคนอาวุโส (sen)
@@ -245,11 +246,11 @@
 
   // รวมค่าปรับทุกคน + ความครบของเวร + ความเป็นธรรม
   function combine(P, cfg, NU, C, D, X) {
-    let hard = 0, otBaht = 0, reqMiss = 0, patMiss = 0, cluster = 0, spread = 0, deficit = 0, excess = 0, learn = 0;
+    let hard = 0, otBaht = 0, reqMiss = 0, patMiss = 0, cluster = 0, spread = 0, deficit = 0, excess = 0, learn = 0, otLate = 0;
     const by = {}, nightCnt = [], otCnt = [], sh = {}, paidCnt = [], paidSh = {};
     P.shiftCodes.forEach(c => { sh[c] = []; paidSh[c] = []; });
     NU.forEach((o, i) => {
-      hard += o.hard; otBaht += o.otBaht; learn += o.learn || 0; reqMiss += o.reqMiss; patMiss += o.patMiss; cluster += o.cluster; spread += o.spread;
+      otLate += o.otLate || 0; hard += o.hard; otBaht += o.otBaht; learn += o.learn || 0; reqMiss += o.reqMiss; patMiss += o.patMiss; cluster += o.cluster; spread += o.spread;
       otCnt.push(o.ot);
       if (!fixedN(cfg.nurses[i])) {
         nightCnt.push(o.night); paidCnt.push(o.paid);
@@ -274,12 +275,13 @@
     if (X.doSpread) for (const c of P.shiftCodes) fair += varOf(sh[c]) * W.fairShift;
     fair += cluster * W.cluster + spread * W.spread + learn * W.learn;
     const otTotal = otCnt.reduce((a, b) => a + b, 0);
-    const total = hard + deficit * W.deficit + otBaht + otTotal * W.otEach + excess * W.excess + fair + reqMiss * W.request + patMiss * (cfg.patternWeight || W.pattern);
-    return { total, hard, deficit, excess, otBaht, fair, reqMiss, patMiss, cluster, by };
+    const total = hard + deficit * W.deficit + otBaht + otTotal * W.otEach + excess * W.excess + fair + reqMiss * W.request + patMiss * (cfg.patternWeight || W.pattern) + otLate * (X.otW != null ? X.otW : W.otLate);
+    return { total, hard, deficit, excess, otBaht, fair, reqMiss, patMiss, cluster, otLate, by };
   }
 
   function evaluate(P, cfg, S, N, D, opt) {
     const X = ctxOf(cfg, N, D), wantBy = !!(opt && opt.by);
+    if (opt && opt.otW != null) X.otW = opt.otW;
     const NU = []; for (let i = 0; i < N; i++) NU.push(evalNurse(P, cfg, X, S, i, wantBy));
     return combine(P, cfg, NU, coverOf(P, cfg, S, N, D), D, X);
   }
@@ -432,6 +434,7 @@
     const locks = cfg.locks || {};
     const lockedAt = (i, row, d) => Object.prototype.hasOwnProperty.call(locks, `${i}|${row}|${d}`);
     const X = ctxOf(cfg, N, D);
+    if (opts.loose && !opts.lexi) X.otW = 100;          // ช่วงหาคนให้ครบ: ยังไม่เน้นว่ากะไหนเป็น OT
     const C = coverOf(P, cfg, S, N, D);
     const covUpd = (i, d, c, s) => { if (isShift(P, c)) { C.cov[c][d] += s; if (cfg.nurses[i].senior) C.sen[c][d] += s; } };
     const touched = [];
@@ -603,11 +606,16 @@
       } else if (r < b0 + 0.28) {                         // สลับแถว: วันทำการ ↔ OT ของคนเดียวกัน (คนต่อกะไม่เปลี่ยน)
         if (nur.head) continue;
         const a = S.r1[i][d1], b = S.r0[i][d2];
+        if (cfg.otFirst && isShift(P, a) && isShift(P, S.r0[i][d1]) && a === cfg.otFirst && S.r0[i][d1] !== a) {   // วันควง: ให้เวรเช้าอยู่แถว OT
+          if (lockedAt(i, 1, d1) || lockedAt(i, 0, d1)) continue;
+          const o = S.r0[i][d1]; setCell(0, i, d1, a, ch); setCell(1, i, d1, o, ch);
+        } else {
         if (d1 === d2 || !isShift(P, a) || S.r0[i][d1] !== ZERO || !isShift(P, b) || S.r1[i][d2] !== ZERO) continue;
-        if (strict && (PC.has(a) || PC.has(b))) continue;
+        if (strict && !(cfg.otFirst && a === cfg.otFirst) && (PC.has(a) || PC.has(b))) continue;
         if (lockedAt(i, 1, d1) || lockedAt(i, 0, d1) || lockedAt(i, 1, d2) || lockedAt(i, 0, d2) || !canMain(P, nur, d2)) continue;
         setCell(1, i, d1, ZERO, ch); setCell(0, i, d1, a, ch);
         setCell(0, i, d2, ZERO, ch); setCell(1, i, d2, b, ch);
+        }
       } else if (r < b0 + 0.36) {                         // สลับช่วงเวร 1–5 วัน (ทั้งวันทำการและ OT) ระหว่างสองคน · คนต่อกะไม่เปลี่ยน
         const j = Math.floor(rng() * N), len = 1 + Math.floor(rng() * 5);
         if (j === i || fixedN(nur) || fixedN(cfg.nurses[j]) || d1 + len > D) continue;
@@ -744,6 +752,36 @@
     return S;
   }
 
+  // ---------- จัดแถวขั้นสุดท้าย: ดึงเวรเช้าขึ้นเป็น OT ก่อน แล้วเอาบ่าย/ดึกลงแถววันทำการ (คนต่อกะและลำดับเวรจริงไม่เปลี่ยน) ----------
+  function relabelOT(P, cfg, S, N, D) {
+    const F = cfg.otFirst; if (!F) return S;
+    const locks = cfg.locks || {};
+    const lockedAt = (i, d) => [0, 1].some(r => Object.prototype.hasOwnProperty.call(locks, `${i}|${r}|${d}`));
+    let cur = evaluate(P, cfg, S, N, D, { otW: 6000 });
+    for (let pass = 0; pass < 3; pass++) {
+      let moved = false;
+      for (let i = 0; i < N; i++) {
+        const nur = cfg.nurses[i]; if (fixedN(nur)) continue;
+        const r0 = S.r0[i], r1 = S.r1[i];
+        for (let d = 0; d < D; d++) {
+          if (!isShift(P, r0[d]) || r0[d] === F || lockedAt(i, d) || !(r1[d] === ZERO || r1[d] === F) || !canMain(P, nur, d)) continue;
+          let best = null;
+          for (let e = 0; e < D; e++) {
+            if (r1[e] !== F || lockedAt(i, e) || (e !== d && (r0[e] !== ZERO || r1[d] === F))) continue;
+            const s0 = r0.slice(), s1 = r1.slice(), o = r0[d];
+            r0[d] = ZERO; r1[d] = o; r0[e] = F; if (e !== d) r1[e] = ZERO;
+            const t = evaluate(P, cfg, S, N, D, { otW: 6000 });
+            if (t.hard <= cur.hard && t.deficit <= cur.deficit && t.total < cur.total - 1e-9 && (!best || t.total < best.t.total)) best = { t, a: r0.slice(), b: r1.slice() };
+            for (let k = 0; k < D; k++) { r0[k] = s0[k]; r1[k] = s1[k]; }
+          }
+          if (best) { for (let k = 0; k < D; k++) { r0[k] = best.a[k]; r1[k] = best.b[k]; } cur = best.t; moved = true; }
+        }
+      }
+      if (!moved) break;
+    }
+    return S;
+  }
+
   // ---------- ตรวจความเป็นไปได้ก่อนสร้าง ----------
   function precheck(cfg) {
     const P = prepare(cfg);
@@ -837,6 +875,7 @@
       }
       if (opts.repair !== false) {                       // เก็บตกช่องที่ยังขาดด้วย OT
         repair(P, cfg, res.best.S, N, D, rng);
+        relabelOT(P, cfg, res.best.S, N, D);
         res.best.ev = evaluate(P, cfg, res.best.S, N, D); res.best.cost = res.best.ev.total;
       }
       if (!bestRes || better(res.best.ev, bestRes.best.ev)) bestRes = res;

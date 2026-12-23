@@ -86,9 +86,11 @@ function parseRosterWorkbook(wb, fileName) {
       const name = impCleanName(rawName);
       const hasDays = days.some(v => v && v !== '0');
       if (name && !/^\d+$/.test(name) && !/^(OT|หลัก)$/i.test(name)) {
-        cur = { name, posRaw: posCol >= 0 ? impClean(row[posCol]) : '', rows: [] }; nurses.push(cur); blank = 0;
+        cur = { name, posRaw: '', rows: [] }; nurses.push(cur); blank = 0;
       }
       if (!cur) continue;
+      const pv = posCol >= 0 ? impClean(row[posCol]) : '';                      // ตำแหน่งอาจอยู่แถวที่ 2 (แถว OT อยู่บน)
+      if (!cur.posRaw && pv && !/^(OT|โอที|หลัก)$/i.test(pv) && cur.rows.length < 2) cur.posRaw = pv;
       if (!hasDays && !labels.trim()) { if (++blank >= 4 && nurses.length) break; continue; }
       blank = 0;
       if (cur.rows.length < 3) cur.rows.push({ labels, days });
@@ -106,6 +108,7 @@ function impBuild(parsed, D) {
     const rs = n.rows;
     let mi = rs.findIndex(x => /หลัก/.test(x.labels));
     let oi = rs.findIndex(x => /\bOT\b|โอที/i.test(x.labels) && !/หลัก/.test(x.labels));
+    if (oi < 0 && mi < 0 && rs.length > 1 && !rs[0].days.some(Boolean) && rs[1].days.some(Boolean)) oi = 0;   // แถวบนว่าง = แถว OT (เช่น หนต.)
     if (mi < 0) mi = rs.findIndex((x, k) => k !== oi);
     if (oi < 0 && rs.length > 1) oi = rs.findIndex((x, k) => k !== mi);
     const r1 = Array(D).fill('0'), r0 = Array(D).fill('0');

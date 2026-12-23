@@ -228,6 +228,8 @@ const shiftOf = c => DB.shifts.find(s => s.c === c);
 const leaveOf = c => DB.leaves.find(l => l.c === c);
 const isNight = s => { const { start } = parseT(s.t); return start >= 19 || start < 5; };
 const nightCodes = () => DB.shifts.filter(isNight).map(s => s.c);
+// กะที่ใช้เป็น OT ก่อน = กะกลางวันกะแรก (เช้า / Day)
+const otFirstCode = () => { const s = DB.shifts.find(x => { const { start } = parseT(x.t); return start >= 5 && start < 12; }); return s ? s.c : null; };
 const maxNightRun = () => (DB.rules.maxNightRun === undefined ? 2 : +DB.rules.maxNightRun || 0);
 function derivedRules() {
   const R = DB.rules, S = DB.shifts.map(s => ({ ...s, ...parseT(s.t) }));
@@ -552,7 +554,7 @@ function render() {
       const v = dayCount(d, s.c);
       const senOk = !(s.minSenior > 0) || seniorCount(d, s.c) >= s.minSenior;
       const cls = (v < minOn(s, d) || !senOk) ? 'tot-short' : v === tgtOn(s, d) ? 'tot-ok' : 'tot-over';
-      f += `<td class="${cls}" title="${senOk ? '' : 'ระดับอาวุโสไม่พอ'}">${v}${senOk ? '' : '*'}</td>`;
+      f += `<td class="${cls}${isHol(d + 1) ? ' holf' : ''}" title="${senOk ? '' : 'ระดับอาวุโสไม่พอ'}">${v}${senOk ? '' : '*'}</td>`;
     }
     f += `<td colspan="6"></td></tr>`;
   });
@@ -727,6 +729,7 @@ function buildCfg() {
     learn: DB.learnOn === false ? null : (() => { const lp = learnProfile(); return DB.nurses.map(n => lp.byId[n.id] || null); })(),
     maxRun: maxNightRun() ? Object.fromEntries(nightCodes().map(c => [c, maxNightRun()])) : {},
     spread: DB.rules.spread !== false,
+    otFirst: DB.rules.otMorningFirst !== false ? otFirstCode() : null,
     locks,
     prev: { r0: DB.nurses.map(n => prevTail(n).r0.slice()), r1: DB.nurses.map(n => prevTail(n).r1.slice()) },
     requests: Object.entries(M().req).map(([k, q]) => {
@@ -1073,6 +1076,7 @@ function renderDrawer() {
     <div class="rule"><span>ทำงานติดกันสูงสุด แล้วต้องหยุด 1 วัน (นับเป็นเวร · วันควง = 2 เวร · 0 = ไม่จำกัด)</span><input type="number" min="0" value="${R.maxConsec}" onchange="setRule('maxConsec',+this.value)"> เวร</div>
     <div class="rule"><span>🌙 ดึกติดกันสูงสุด (นับรวม OT · ต่อจากเดือนก่อน · 0 = ไม่จำกัด)</span><input type="number" min="0" value="${maxNightRun()}" onchange="setRule('maxNightRun',+this.value)"> เวร</div>
     <div class="rule"><span>🛌 หยุด 1 วันหลังลงดึกติดกันตั้งแต่ 2 เวร (นับรวม OT) — ปิดไว้ = วันถัดไปยังลงบ่ายได้ (พัก 8 ชม.)</span><label class="tog"><input type="checkbox" ${R.restAfterNights ? 'checked' : ''} onchange="setRule('restAfterNights',this.checked)"></label></div>
+    <div class="rule"><span>☀️ ใช้เวรเช้าเป็น OT ก่อน — ถ้าเวรเช้าไม่พอ จึงใช้บ่าย/ดึกเป็น OT (บ่าย/ดึกจะลงแถววันทำการก่อน ค่าเวร บ/ด จึงมากขึ้น)</span><label class="tog"><input type="checkbox" ${R.otMorningFirst !== false ? 'checked' : ''} onchange="setRule('otMorningFirst',this.checked)"></label></div>
     <div class="rule"><span>⚖️ กระจายเวร ช/บ/ด ให้สม่ำเสมอ — ไม่ให้กะเดียวกันกองติดกันหรือรวมอยู่ช่วงเดียวของเดือน และแต่ละคนได้แต่ละกะใกล้เคียงกัน</span><label class="tog"><input type="checkbox" ${R.spread !== false ? 'checked' : ''} onchange="setRule('spread',this.checked)"></label></div>
     <div class="rule"><span>พักขั้นต่ำระหว่างเวร (0 = ปิด)</span><input type="number" min="0" value="${R.minRest}" onchange="setRule('minRest',+this.value)"> ชม.</div>
     <div class="rule"><span>เปิดใช้ OT (แถวบน) · ส่วนที่วันทำการไม่พอ AI จะเติมเป็น OT</span><label class="tog"><input type="checkbox" ${R.otEnabled ? 'checked' : ''} onchange="setRule('otEnabled',this.checked)"></label></div>
@@ -1254,7 +1258,7 @@ function exportExcel() {
     ['กฎ', 'ค่า'],
     ['ห้ามดึกต่อเช้า', R.noNightToMorning ? 'ใช่' : 'ไม่'], ['อนุญาตควงเวร (L1–L5)', R.allowDouble ? 'ใช่' : 'ไม่'],
     ['ห้ามควง 2 วันติด', R.noDoubleTwoDays ? 'ใช่' : 'ไม่'], ['ทำงานติดกันสูงสุด (เวร, วันควง = 2)', R.maxConsec || 'ไม่จำกัด'],
-    ['ดึกติดกันสูงสุด (รวม OT)', maxNightRun() || 'ไม่จำกัด'], ['กระจายเวร ช/บ/ด', R.spread !== false ? 'ใช่' : 'ไม่'], ['หยุดหลังดึก 2 เวร', R.restAfterNights ? 'ใช่' : 'ไม่'], ['พักขั้นต่ำ (ชม.)', R.minRest || 'ปิด'], ['เปิด OT', R.otEnabled ? 'ใช่' : 'ไม่'],
+    ['ดึกติดกันสูงสุด (รวม OT)', maxNightRun() || 'ไม่จำกัด'], ['กระจายเวร ช/บ/ด', R.spread !== false ? 'ใช่' : 'ไม่'], ['ใช้เวรเช้าเป็น OT ก่อน', R.otMorningFirst !== false ? 'ใช่' : 'ไม่'], ['หยุดหลังดึก 2 เวร', R.restAfterNights ? 'ใช่' : 'ไม่'], ['พักขั้นต่ำ (ชม.)', R.minRest || 'ปิด'], ['เปิด OT', R.otEnabled ? 'ใช่' : 'ไม่'],
     ['ระดับอาวุโสตั้งแต่', DB.seniorLevel], [], ['', credit]];
   const ws4 = XLSX.utils.aoa_to_sheet(a4);
   ws4['!cols'] = [{ wch: 24 }, { wch: 22 }, { wch: 14 }, { wch: 8 }, { wch: 8 }, { wch: 12 }, { wch: 12 }, { wch: 10 }];
@@ -1274,7 +1278,7 @@ function toast(msg, kind, ms) {
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (document.getElementById('dlg')) closeDlg(); else if (document.getElementById('reqMenu')) document.getElementById('reqMenu').remove(); else if (drawerOpen()) closeDrawer(); else if (editingId) cancelInline(); } });
 
 /* ══════════════ เวอร์ชัน · แจ้งปัญหา · เตือนสำรองข้อมูล ══════════════ */
-const APP_VERSION = '2.6', APP_DATE = '23 ธ.ค. 2569';
+const APP_VERSION = '2.7', APP_DATE = '23 ธ.ค. 2569';
 const CONF = () => (window.HNSS_CONFIG || {});
 function feedbackInfo() {
   const n = DB.nurses.length, prof = DB.profile === 'gov' ? 'รัฐ 8 ชม.' : DB.profile === 'priv' ? 'เอกชน 12 ชม.' : 'กำหนดเอง';
