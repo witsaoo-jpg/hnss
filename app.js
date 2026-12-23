@@ -190,6 +190,8 @@ const tgtOn = (s, d) => (isHol(d + 1) && tgtHolOf(s) != null) ? tgtHolOf(s) : (+
 // เงื่อนไขรายบุคคล: ลงได้เฉพาะกะเดียว (เช่น รอง หนต./ป่วย/เตรียมคลอด) และ/หรือ ไม่รับ OT
 const onlyOf = n => (!isHead(n) && n.only && shiftOf(n.only)) ? n.only : '';
 const noOTOf = n => !isHead(n) && !!n.noOT;
+const noHolOf = n => !isHead(n) && !!n.noHol;
+const condText = n => [onlyOf(n) ? 'เฉพาะ ' + onlyOf(n) : '', noOTOf(n) ? 'ไม่มี OT' : '', noHolOf(n) ? 'หยุดวันหยุด' : ''].filter(Boolean);
 const holList = () => { const a = []; for (let d = 1; d <= DAYS(); d++) if (isHol(d)) a.push(d); return a; };
 function workDaysInMonth() { let n = 0; for (let d = 1; d <= DAYS(); d++) if (!isHol(d)) n++; return n; }
 function monthTarget() {
@@ -572,7 +574,7 @@ function nameCell(n) {
   }
   return `<td class="s2" rowspan="2"><div class="nm"><b ondblclick="startInline(${n.id})" title="${esc(n.name)} · ดับเบิลคลิกเพื่อแก้ไข">${esc(n.name)}</b>
       <button class="ed" onclick="startInline(${n.id})" title="แก้ไขชื่อ/ระดับ">✏️</button></div></td>
-    <td class="s3" rowspan="2"><span class="badge ${isHead(n) ? 'head' : ''}">${esc(n.pos)}</span>${onlyOf(n) || noOTOf(n) ? `<div class="hint" style="font-size:10px;margin-top:2px;white-space:nowrap" title="เงื่อนไขรายบุคคล (ตั้งได้ที่ ⚙️ รายชื่อพยาบาล)">${onlyOf(n) ? 'เฉพาะ ' + esc(onlyOf(n)) : ''}${onlyOf(n) && noOTOf(n) ? ' · ' : ''}${noOTOf(n) ? 'ไม่มี OT' : ''}</div>` : ''}</td>`;
+    <td class="s3" rowspan="2"><span class="badge ${isHead(n) ? 'head' : ''}">${esc(n.pos)}</span>${condText(n).length ? `<div class="hint" style="font-size:10px;line-height:1.25;margin-top:2px;white-space:nowrap" title="เงื่อนไขรายบุคคล (ตั้งได้ที่ ⚙️ รายชื่อพยาบาล)">${condText(n).map(esc).join('<br>')}</div>` : ''}</td>`;
 }
 let BAD = new Set();
 function prevCellHTML(n, r, k, c, edited) {
@@ -721,7 +723,7 @@ function buildCfg() {
       return o;
     }),
     leaves: DB.leaves.map(l => ({ c: l.c, n: l.n, pay: +l.pay || 0 })),
-    nurses: DB.nurses.map(n => ({ id: n.id, name: n.name, pos: n.pos, head: isHead(n), senior: isSenior(n), noDouble: !DOUBLE_OK.includes(n.pos) || !!onlyOf(n), only: onlyOf(n) || null, noOT: noOTOf(n), target: nurseTarget(n) })),
+    nurses: DB.nurses.map(n => ({ id: n.id, name: n.name, pos: n.pos, head: isHead(n), senior: isSenior(n), noDouble: !DOUBLE_OK.includes(n.pos) || !!onlyOf(n), only: onlyOf(n) || null, noOT: noOTOf(n), noHol: noHolOf(n), target: nurseTarget(n) })),
     rules: derivedRules(),
     pattern: patternArr(),
     patternWeight: DB.rules.patternMode === 'flex' ? 150 : DB.rules.patternMode === 'first' ? 1500 : 500,
@@ -857,6 +859,7 @@ function openDiagnose() {
   if (tally.restN) sugg.push(`ติดกฎ "หยุด 1 วันหลังดึก 2 เวร" → <button class="btn mini" onclick="applyFix('restN')">ปิดกฎนี้ แล้วจัดใหม่</button>`);
   if (tally.run) sugg.push(`ติดกฎ "ดึกติดกันไม่เกิน ${maxNightRun()} เวร" → <button class="btn mini" onclick="applyFix('run')">ปรับเป็น ${maxNightRun() + 1} เวร แล้วจัดใหม่</button> <span class="hint">(ตรวจระเบียบหน่วยงานก่อน)</span>`);
   if (patternArr() && DB.rules.patternMode !== 'flex') sugg.push(`ชุดเวร ${patternArr().join('-')} แบบเคร่งทำให้จัดยากขึ้น → <button class="btn mini" onclick="applyFix('flex')">เปลี่ยนเป็นยืดหยุ่น แล้วจัดใหม่</button> <span class="hint">(ชุดเวรจะแยกบ้างเพื่อให้คนครบ)</span>`);
+  if (tally.noHol) sugg.push(`ติดเงื่อนไข "ไม่ขึ้นวันหยุด" ของ ${DB.nurses.filter(noHolOf).map(n => esc(n.name)).join(', ')} → ลดคนต่อกะในวันหยุด หรือปลดเงื่อนไขบางคนใน ⚙️ รายชื่อพยาบาล`);
   if (tally.otOff) sugg.push(`OT ปิดอยู่ → <button class="btn mini" onclick="applyFix('ot')">เปิด OT แล้วจัดใหม่</button>`);
   if (tally.double && !DB.rules.allowDouble) sugg.push(`ไม่อนุญาตควงเวร → <button class="btn mini" onclick="applyFix('double')">อนุญาตควงเวร (L1–L5)</button>`);
   if (tally.pair) sugg.push('ติดกฎ "ห้ามดึกต่อเช้า" ในบางวัน → ลองสลับคนดึกวันก่อนหน้าด้วยมือ หรือใช้ OT จากคนที่ไม่ได้ลงดึก');
@@ -1008,14 +1011,16 @@ function renderDrawer() {
 
   <div class="sec"><h4>👩‍⚕️ รายชื่อพยาบาล · ระดับ</h4>
     <p class="hint" style="margin-bottom:6px">แก้ชื่อ/ระดับได้ทันที · เป้าเว้นว่าง = ใช้เป้าของเดือน · หนต. ลงกะของ หนต. ทุกวันทำการ ไม่มี OT · PN/NA ไม่ควงเวร<br>
-      <b>กะที่ลงได้</b> = ล็อกให้บางคนลงกะเดียว (เช่น รอง หนต. · ป่วย · เตรียมคลอด) ทั้งวันทำการและ OT · ติ๊ก <b>ไม่มี OT</b> ถ้าไม่ให้รับ OT</p>
-    <table><tr><th>#</th><th>ชื่อ-สกุล</th><th>ระดับ</th><th>เป้า</th><th>กะที่ลงได้</th><th></th></tr>
+      <b>กะที่ลงได้</b> = ล็อกให้บางคนลงกะเดียว (เช่น รอง หนต. · ป่วย · เตรียมคลอด) ทั้งวันทำการและ OT · ติ๊ก <b>ไม่มี OT</b> ถ้าไม่ให้รับ OT · ติ๊ก <b>ไม่ขึ้นวันหยุด</b> = ไม่ลงเวรทุกวันที่หัวคอลัมน์สีแดง (ทั้งวันทำการและ OT)</p>
+    <table><tr><th>#</th><th>ชื่อ-สกุล</th><th>ระดับ</th><th>เป้า</th><th>กะที่ลงได้ · เงื่อนไข</th><th></th></tr>
     ${DB.nurses.map((n, i) => `<tr><td>${i + 1}</td>
       <td><input type="text" value="${esc(n.name)}" onchange="if(this.value.trim()){setNurse(${n.id},{name:this.value.trim()});render()}"></td>
       <td><select onchange="setNurse(${n.id},{pos:this.value});render();renderDrawer()">${opt(LEVELS, n.pos)}</select></td>
       <td><input type="number" min="0" max="31" style="width:52px" placeholder="${monthTarget()}" value="${n.target ?? ''}" onchange="setNurse(${n.id},{target:this.value===''?null:+this.value});render()"></td>
-      <td style="white-space:nowrap">${isHead(n) ? '<span class="hint">กะ หนต.</span>' : `<select style="width:84px" onchange="setNurse(${n.id},{only:this.value});render()"><option value="">ทุกกะ</option>${DB.shifts.map(s => `<option value="${esc(s.c)}" ${onlyOf(n) === s.c ? 'selected' : ''}>เฉพาะ ${esc(s.c)}</option>`).join('')}</select>
-        <label class="hint" style="display:inline-flex;align-items:center;gap:2px;margin-left:4px"><input type="checkbox" ${n.noOT ? 'checked' : ''} onchange="setNurse(${n.id},{noOT:this.checked});render()">ไม่มี OT</label>`}</td>
+      <td style="white-space:nowrap">${isHead(n) ? '<span class="hint">กะ หนต. · หยุดวันหยุด</span>' : `<select style="width:84px" onchange="setNurse(${n.id},{only:this.value});render()"><option value="">ทุกกะ</option>${DB.shifts.map(s => `<option value="${esc(s.c)}" ${onlyOf(n) === s.c ? 'selected' : ''}>เฉพาะ ${esc(s.c)}</option>`).join('')}</select>
+        <label class="hint" style="display:flex;align-items:center;gap:4px;margin-top:4px"><input type="checkbox" ${n.noOT ? 'checked' : ''} onchange="setNurse(${n.id},{noOT:this.checked});render()">ไม่มี OT</label>
+        <label class="hint" style="display:flex;align-items:center;gap:4px;margin-top:2px"><input type="checkbox" ${n.noHol ? 'checked' : ''} onchange="setNurse(${n.id},{noHol:this.checked});render();renderDrawer()">ไม่ขึ้นวันหยุด</label>
+        ${noHolOf(n) && nurseTarget(n) > workDaysInMonth() ? `<div class="hint" style="color:var(--red);white-space:normal;max-width:130px">⚠️ เป้า ${nurseTarget(n)} มากกว่าวันทำการเดือนนี้ (${workDaysInMonth()} วัน) จะจัดไม่ได้ ลดเป้าคนนี้ก่อน</div>` : ''}`}</td>
       <td style="white-space:nowrap"><button class="btn ghost mini" onclick="moveNurse(${n.id},-1)">▲</button><button class="btn ghost mini" onclick="moveNurse(${n.id},1)">▼</button><button class="btn danger mini" onclick="removeNurse(${n.id})">ลบ</button></td></tr>`).join('')}
     </table>
     <div class="row" style="margin-top:8px"><input type="text" id="newName" placeholder="ชื่อ-สกุล" style="flex:1" onkeydown="if(event.key==='Enter')addNurse()">
@@ -1278,7 +1283,7 @@ function toast(msg, kind, ms) {
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (document.getElementById('dlg')) closeDlg(); else if (document.getElementById('reqMenu')) document.getElementById('reqMenu').remove(); else if (drawerOpen()) closeDrawer(); else if (editingId) cancelInline(); } });
 
 /* ══════════════ เวอร์ชัน · แจ้งปัญหา · เตือนสำรองข้อมูล ══════════════ */
-const APP_VERSION = '2.7', APP_DATE = '23 ธ.ค. 2569';
+const APP_VERSION = '2.8', APP_DATE = '23 ธ.ค. 2569';
 const CONF = () => (window.HNSS_CONFIG || {});
 function feedbackInfo() {
   const n = DB.nurses.length, prof = DB.profile === 'gov' ? 'รัฐ 8 ชม.' : DB.profile === 'priv' ? 'เอกชน 12 ชม.' : 'กำหนดเอง';

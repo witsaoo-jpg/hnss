@@ -51,7 +51,7 @@
   // หนต. ลงเวรได้เฉพาะวันทำการ (ไม่ใช่วันหยุด) · คนอื่นลงวันหยุดได้ถ้า holidayMain !== false
   // พยาบาลที่กะถูกกำหนดไว้ (หนต. หรือ "เฉพาะกะ" เช่น รอง หนต./ป่วย/เตรียมคลอด) → ไม่ลงชุดเวร ไม่นับการกระจายเวร
   const fixedN = nur => !!(nur.head || nur.only);
-  const canMain = (P, nur, d) => P.dayInfo[d].mainOK && !(nur.head && P.dayInfo[d].hol);
+  const canMain = (P, nur, d) => P.dayInfo[d].mainOK && !((nur.head || nur.noHol) && P.dayInfo[d].hol);
   const isShift = (P, c) => c !== ZERO && !!P.shiftMap[c];
   const isLeave = (P, c) => c !== ZERO && !!P.leaveMap[c];
   const startAbs = (P, d, c) => d * 24 + P.shiftMap[c].start;
@@ -74,7 +74,7 @@
 
   /* ความหมายของหมวดกฎแข็ง (ใช้อธิบายเหตุผลให้ผู้ใช้) */
   const RULE_TH = {
-    target: 'วันทำการไม่ตรงเป้า', head: 'กฎ หนต.', otOff: 'ปิด OT อยู่', holiday: 'หนต. ลงวันหยุดไม่ได้', only: 'ลงได้เฉพาะกะที่กำหนด / ไม่รับ OT (รายบุคคล)',
+    target: 'วันทำการไม่ตรงเป้า', head: 'กฎ หนต.', otOff: 'ปิด OT อยู่', holiday: 'หนต. ลงวันหยุดไม่ได้', noHol: 'ไม่ขึ้นวันหยุด (รายบุคคล)', only: 'ลงได้เฉพาะกะที่กำหนด / ไม่รับ OT (รายบุคคล)',
     double: 'ควงเวรไม่ได้ (คู่กะ/ระดับ)', pair: 'ห้ามดึกต่อเช้า', dbl2: 'ห้ามควง 2 วันติด',
     streak: 'ทำงานติดกันเกินกำหนด', run: 'เวรดึกติดกันเกินกำหนด', restN: 'ต้องหยุดหลังลงดึก 2 เวร', rest: 'พักไม่พอ/เวลาซ้อน', lock: 'ช่องที่ล็อก',
   };
@@ -147,10 +147,16 @@
       }
       if (isShift(P, b)) {                       // แถวล่าง = วันทำการ
         arr.push(b);
-        if (!canMain(P, nur, d)) H('holiday');
+        if (!canMain(P, nur, d) && !(nur.noHol && P.dayInfo[d].hol)) H('holiday');
         if (nur.only && b !== nur.only) H('only');
         if (P.shiftMap[b].start >= 19 || P.shiftMap[b].start < 7) night++;
         if (P.shiftMap[b].norm > 0) { paid++; paidBy[b] = (paidBy[b] || 0) + 1; }   // เวรที่มีค่าเวร (เช่น บ/ด)
+      }
+      // ไม่ขึ้นวันหยุด (รายบุคคล): ห้ามทั้งวันทำการและ OT · ยกเว้นช่องที่หัวหน้าหอล็อกไว้เอง
+      if (nur.noHol && arr.length && P.dayInfo[d].hol) {
+        const lk = row => X.locks[i].some(k => k.d === d && k.row === row);
+        if (isShift(P, a) && !lk(0)) H('noHol');
+        if (isShift(P, b) && !lk(1)) H('noHol');
       }
       if (arr.length === 2) {
         const x = arr[0], y = arr[1];
@@ -811,6 +817,8 @@
         warnings.push(`วันที่ ${d + 1}: ต้องการ ${need} คน แต่มีบุคลากรเพียง ${maxPerDay} คน`);
       }
     });
+    const wdays = P.dayInfo.filter(x => !x.hol).length;
+    cfg.nurses.forEach(n => { if (n.noHol && (n.target || 0) > wdays) warnings.push(`${n.name}: ไม่ขึ้นวันหยุด แต่เป้า ${n.target} มากกว่าวันทำการของเดือน (${wdays} วัน)`); });
     const lockedMain = {};
     const lockTypes = new Set([...cfg.shifts.map(x => x.c), ...(cfg.leaves || []).map(x => x.c)]);
     Object.keys(cfg.locks || {}).forEach(k => {
