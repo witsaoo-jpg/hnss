@@ -70,7 +70,7 @@
   // request: ค่าปรับต่อคำขอที่ทำตามไม่ได้ (น้อยกว่าคนขาดเวร แต่มากกว่าค่า OT)
   // pattern: ค่าปรับต่อช่องที่ไม่ตรงชุดเวร (เช่น ด-ด-บ-บ)
   // cluster: ค่าปรับต่อวันที่กะเดียวกันติดกันเกิน 2 วัน · spread: ค่าปรับเมื่อกะใดกองอยู่ช่วงเดียวของเดือน · fairShift: จำนวนแต่ละกะต่างกันระหว่างคน
-  const W = { hard: 10000, deficit: 5000, request: 3000, pattern: 500, otEach: 400, excess: 60, fairNight: 120, fairOT: 60, cluster: 150, spread: 40, fairShift: 150 };
+  const W = { hard: 10000, deficit: 5000, request: 3000, pattern: 500, otEach: 400, excess: 60, fairNight: 120, fairOT: 60, cluster: 150, spread: 40, fairShift: 150, fairPaid: 600, fairPaidShift: 200 };
 
   /* ความหมายของหมวดกฎแข็ง (ใช้อธิบายเหตุผลให้ผู้ใช้) */
   const RULE_TH = {
@@ -116,8 +116,8 @@
     let hard = 0;
     const H = (k, n) => { n = n || 1; if (by) by[k] = (by[k] || 0) + n; hard += n * W.hard; };
     for (const lk of X.locks[i]) if ((lk.row === 1 ? r1 : r0)[lk.d] !== lk.v) H('lock');
-    let mainWork = 0, otBaht = 0, night = 0, ot = 0, patMiss = 0, cluster = 0, spread = 0, reqMiss = 0;
-    const sh = {};
+    let mainWork = 0, otBaht = 0, night = 0, ot = 0, patMiss = 0, cluster = 0, spread = 0, reqMiss = 0, paid = 0;
+    const sh = {}, paidBy = {};
     for (let d = 0; d < D; d++) { const v = r1[d]; if (isShift(P, v) || isLeave(P, v)) mainWork++; }
     if (mainWork !== (nur.target || 0)) H('target', Math.abs(mainWork - (nur.target || 0)));
     if (cfg.pattern && cfg.pattern.length && !fixedN(nur)) patMiss = patternCost(cfg, prev && prev.r1[i] ? prev.r1[i] : null, r1, D);
@@ -149,6 +149,7 @@
         if (!canMain(P, nur, d)) H('holiday');
         if (nur.only && b !== nur.only) H('only');
         if (P.shiftMap[b].start >= 19 || P.shiftMap[b].start < 7) night++;
+        if (P.shiftMap[b].norm > 0) { paid++; paidBy[b] = (paidBy[b] || 0) + 1; }   // เวรที่มีค่าเวร (เช่น บ/ด)
       }
       if (arr.length === 2) {
         const x = arr[0], y = arr[1];
@@ -205,7 +206,7 @@
       else if (q.t === 'N') miss = a === q.c || b === q.c;
       if (miss) reqMiss++;
     }
-    return { hard, by, patMiss, otBaht, night, ot, sh, cluster, spread, reqMiss };
+    return { hard, by, patMiss, otBaht, night, ot, sh, cluster, spread, reqMiss, paid, paidBy };
   }
 
   // จำนวนคนต่อกะต่อวัน (cov) และคนอาวุโส (sen)
@@ -228,12 +229,15 @@
   // รวมค่าปรับทุกคน + ความครบของเวร + ความเป็นธรรม
   function combine(P, cfg, NU, C, D, X) {
     let hard = 0, otBaht = 0, reqMiss = 0, patMiss = 0, cluster = 0, spread = 0, deficit = 0, excess = 0;
-    const by = {}, nightCnt = [], otCnt = [], sh = {};
-    P.shiftCodes.forEach(c => { sh[c] = []; });
+    const by = {}, nightCnt = [], otCnt = [], sh = {}, paidCnt = [], paidSh = {};
+    P.shiftCodes.forEach(c => { sh[c] = []; paidSh[c] = []; });
     NU.forEach((o, i) => {
       hard += o.hard; otBaht += o.otBaht; reqMiss += o.reqMiss; patMiss += o.patMiss; cluster += o.cluster; spread += o.spread;
-      nightCnt.push(o.night); otCnt.push(o.ot);
-      if (!fixedN(cfg.nurses[i])) P.shiftCodes.forEach(c => sh[c].push(o.sh[c]));
+      otCnt.push(o.ot);
+      if (!fixedN(cfg.nurses[i])) {
+        nightCnt.push(o.night); paidCnt.push(o.paid);
+        P.shiftCodes.forEach(c => { sh[c].push(o.sh[c]); paidSh[c].push(o.paidBy[c] || 0); });
+      }
       if (o.by) for (const k in o.by) by[k] = (by[k] || 0) + o.by[k];
     });
     for (let d = 0; d < D; d++) {
@@ -247,7 +251,9 @@
         if (s.minSenior > 0 && C.sen[s.c][d] < s.minSenior) deficit += s.minSenior - C.sen[s.c][d];
       }
     }
-    let fair = varOf(nightCnt) * W.fairNight + varOf(otCnt) * W.fairOT;
+    // เกลี่ยเวรวันทำการที่มีค่าเวร (บ/ด) ให้แต่ละคนใกล้เคียงกัน ทั้งรวมและแยกกะ (ไม่นับ หนต./คนที่ล็อกกะ)
+    let fair = varOf(nightCnt) * W.fairNight + varOf(otCnt) * W.fairOT + varOf(paidCnt) * W.fairPaid;
+    for (const c of P.shiftCodes) if (P.shiftMap[c].norm > 0) fair += varOf(paidSh[c]) * W.fairPaidShift;
     if (X.doSpread) for (const c of P.shiftCodes) fair += varOf(sh[c]) * W.fairShift;
     fair += cluster * W.cluster + spread * W.spread;
     const otTotal = otCnt.reduce((a, b) => a + b, 0);
