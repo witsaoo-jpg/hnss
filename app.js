@@ -447,7 +447,8 @@ function render() {
     const r = row(n), t = payOf(n), head = isHead(n), tg = nurseTarget(n);
     BAD = streakBad(n);
     const col = NURSE_COLORS[i % NURSE_COLORS.length];
-    b += `<tr><td class="s1" rowspan="2" style="color:${col};border-left:3px solid ${col}">${i + 1}</td>${nameCell(n)}`;
+    const alt = i % 2 ? ' nr-alt' : '';
+    b += `<tr class="nr-top${alt}"><td class="s1" rowspan="2" style="color:${col};border-left:3px solid ${col}">${i + 1}</td>${nameCell(n)}`;
     const pv = prevTail(n), pe = prevEdited(n);
     if (showPrev) for (let k = PREV_K - PREV_SHOW; k < PREV_K; k++) b += prevCellHTML(n, 0, k, pv.r0[k], pe);
     for (let d = 0; d < D; d++) {
@@ -458,7 +459,7 @@ function render() {
     b += `<td rowspan="2" style="color:${wcol};font-weight:800" title="เป้า ${tg} วัน">${t.work}${t.work !== tg ? `<br><span style="font-size:9px">เป้า ${tg}</span>` : ''}</td>`;
     b += `<td rowspan="2">${t.paidCnt || '–'}</td><td rowspan="2" class="money">${baht(t.mainPay)}</td>`;
     b += `<td rowspan="2">${head ? 'N/A' : (t.otCnt || '–')}</td><td rowspan="2" class="money">${head ? '–' : baht(t.otPay)}</td>`;
-    b += `<td rowspan="2" class="money" style="color:var(--lime);text-shadow:0 0 8px rgba(163,230,53,.6)">${baht(t.total)}</td></tr><tr>`;
+    b += `<td rowspan="2" class="money" style="color:var(--lime);text-shadow:0 0 8px rgba(163,230,53,.6)">${baht(t.total)}</td></tr><tr class="nr-bot${alt}">`;
     if (showPrev) for (let k = PREV_K - PREV_SHOW; k < PREV_K; k++) b += prevCellHTML(n, 1, k, pv.r1[k], pe);
     for (let d = 0; d < D; d++) b += cellHTML(n, 1, d, r.r1[d]);
     b += `</tr>`;

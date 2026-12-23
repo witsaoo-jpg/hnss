@@ -55,6 +55,13 @@ table.grid{border-collapse:separate;border-spacing:0;font-size:11px;min-width:14
 .grid thead th.hol .wd{color:#fda4af}
 .grid thead th.spec::after{content:'หยุด';display:block;font-size:8px;color:var(--red)}
 .grid td.holc{background:rgba(251,113,133,.07)}
+/* แยกพยาบาลแต่ละคน (คนละ 2 แถว: OT บน · วันทำการล่าง) ให้เห็นชัด */
+.grid tbody tr.nr-top>td{border-top:2px solid rgba(34,211,238,.6)}
+.grid tbody tr.nr-top>td:not([rowspan]){border-bottom:1px dashed rgba(148,163,184,.16)}
+.grid tbody tr.nr-alt>td{background-color:rgba(28,40,96,.55)}
+.grid tbody tr.nr-alt>td.holc{background-color:rgba(251,113,133,.14)}
+.grid tbody tr.nr-alt>td.s1,.grid tbody tr.nr-alt>td.s2,.grid tbody tr.nr-alt>td.s3{background:#121A45}
+.grid tbody tr.nr-top:hover>td,.grid tbody tr.nr-top:hover+tr>td{box-shadow:inset 0 0 0 999px rgba(34,211,238,.035)}
 .cell{min-width:28px;height:20px;padding:0 2px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:11px;cursor:pointer;transition:.15s;border:1px solid transparent}
 .cell:hover{transform:scale(1.18);box-shadow:0 0 10px currentColor}
 .cell.lk{outline:1.5px dashed #fff;outline-offset:1px}
@@ -129,6 +136,7 @@ footer.legend .dot{width:10px;height:10px;border-radius:3px;display:inline-block
   .grid th,.grid td,.grid tbody td{background:#fff!important;color:#000!important;border-color:#999!important;font-size:9px}
   .cell{box-shadow:none!important;background:none!important;color:#000!important;border:none!important}
   .grid td.s1,.grid td.s2,.grid td.s3,.grid th{position:static}
+  .grid tbody tr.nr-top>td{border-top:1.5px solid #000!important}
   .credit{padding:4px 0}.credit span{color:#000;text-shadow:none;box-shadow:none;border-color:#999;background:none}
 }
 </style>
