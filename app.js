@@ -662,7 +662,7 @@ function renderStats() {
     <span class="stat s-cyan">👩‍⚕️ พยาบาล<b>${DB.nurses.filter(n => !isReserve(n)).length}</b> คน${DB.nurses.some(n => isReserve(n) && !isOtStaff(n)) ? `<small style="opacity:.8"> · 🙋 เสริม ${DB.nurses.filter(n => isReserve(n) && !isOtStaff(n)).length}</small>` : ''}${DB.nurses.some(isOtStaff) ? `<small style="opacity:.8"> · 💰 OT ${DB.nurses.filter(isOtStaff).length}</small>` : ''}</span>
     <span class="stat s-lime">📅 วันทำการเดือนนี้<b>${workDaysInMonth()}</b>/${D}</span>
     ${DB.shifts.map(s => `<span class="stat" style="color:${s.col};border-color:${s.col}88">${esc(s.n)}/วัน<b>${s.tgt}</b>${tgtHolOf(s) != null ? `<small style="opacity:.75"> · หยุด ${tgtHolOf(s)}</small>` : ''}</span>`).join('')}
-    ${short ? `<span class="stat s-red">⚠️ วันขาดเวร<b>${short}</b></span><button class="btn danger mini" style="padding:5px 10px" onclick="openDiagnose()">🔍 ทำไมยังไม่ครบ?</button>${canGoFull() ? `<button class="btn gold mini" style="padding:5px 10px" onclick="goFull()">🎯 ขอคนครบ</button>` : ''}${DB.nurses.some(isReserve) ? `<button class="btn gold mini" style="padding:5px 10px" onclick="fillReserve()">🙋 เติมเวรเสริม</button>` : ''}` : `<span class="stat s-lime">✅ ครบทุกวัน</span>`}
+    ${short ? `<span class="stat s-red">⚠️ วันขาดเวร<b>${short}</b></span><button class="btn danger mini" style="padding:5px 10px" onclick="openDiagnose()">🔍 ทำไมยังไม่ครบ?</button>${canFull() ? `<button class="btn gold mini" style="padding:5px 10px" onclick="goFull()">🎯 ขอคนครบ</button>` : ''}${DB.nurses.some(isReserve) ? `<button class="btn gold mini" style="padding:5px 10px" onclick="fillReserve()">🙋 เติมเวรเสริม</button>` : ''}` : `<span class="stat s-lime">✅ ครบทุกวัน</span>`}
     ${(() => { const ps = patStats(); return ps && ps.tot ? `<span class="stat ${ps.ok === ps.tot ? 's-lime' : 's-cyan'}" title="ชุดเวรที่เรียงตามแบบ ${ps.pat.join('-')}">🔁 ชุด ${ps.pat.join('-')}<b>${ps.ok}/${ps.tot}</b></span>` : ''; })()}
     ${(() => { const q = reqStats(); return q.tot ? `<span class="stat ${q.met === q.tot ? 's-lime' : 's-mag'}" title="คำขอที่ทำตามได้">📝 คำขอ<b>${q.met}/${q.tot}</b></span>` : ''; })()}
     <span class="stat s-mag">💰 OT<b>${baht(otTotal)}</b> · รวม<b>${baht(payTotal)}</b></span>
@@ -883,6 +883,7 @@ function regen(opts) {
     if (!perfect) msg += '\n👉 กด 🔍 ทำไมยังไม่ครบ? ที่แถบสรุป เพื่อดูสาเหตุและทางแก้';
     if (!perfect && pre.warnings.length) msg += '\n⚠ ' + pre.warnings.join('\n⚠ ');
     toast(msg, perfect ? 'ok' : 'warn', perfect ? 5000 : 8000);
+    if (!opts.full && r.deficitTotal > 0 && canFull()) { const k = `${DB.cur.y}-${DB.cur.m}`; if (!FULL_ASKED.has(k)) { FULL_ASKED.add(k); goFull(true); } }   // ถามครั้งเดียวต่อเดือน (ต่อการเปิดหน้าเว็บ)
   };
   const step = () => {
     if (STOP) return finish();
@@ -925,6 +926,7 @@ function showDlg(html) {
   document.body.appendChild(el);
 }
 /* 🎯 ขอคนครบ: เปิดควง ช+บ และ ช+ด ให้ทุกระดับ (เช้าขึ้นเป็น OT) · ไม่แตะกฎพัก/ดึกติดกัน/ทำงานติดกัน */
+const FULL_ASKED = new Set();
 const FULL_ON = { allowDouble: true, doublePN: true, doubleMN: true, otEnabled: true };
 function canGoFull() {
   const R = DB.rules, keep = Object.assign({}, R), n0 = derivedRules().allowedDouble.length;
@@ -932,10 +934,29 @@ function canGoFull() {
   Object.keys(FULL_ON).forEach(k => { if (k in keep) R[k] = keep[k]; else delete R[k]; });
   return n1 > n0 || !R.otEnabled || (n1 > 0 && !R.doublePN && DB.nurses.some(n => !isHead(n) && !DOUBLE_OK.includes(n.pos)));
 }
-function goFull() {
+const fullPeople = () => DB.nurses.filter(n => !isHead(n) && (noOTOf(n) || noHolOf(n)) && !isReserve(n));
+const canFull = () => canGoFull() || fullPeople().length > 0;
+function goFull(auto) {
   if (BUSY) return;
-  if (!confirm('🎯 ขอคนครบ (ไม่จำกัด OT)\n\nจะเปิดให้ทุกระดับควง ช+บ และ ช+ด (พัก 8 ชม.) โดยเวรเช้าขึ้นเป็น OT แล้วจัดตารางใหม่ทั้งเดือน\n• ช่องและคำขอที่ล็อกไว้ไม่ขยับ\n• กฎพักหลังดึก ดึกติดกัน และทำงานติดกันยังใช้ตามเดิม\n\nดำเนินการเลยไหม?')) return;
-  Object.assign(DB.rules, FULL_ON); markCustom(); closeDlg(); render(); regen({ fresh: true });
+  const sh = shortList(), tot = sh.reduce((a, x) => a + x.k, 0), G = canGoFull();
+  // จำนวนวันที่คนนี้ยังว่าง (ไม่นับวันที่ขอหยุด/ล็อก)
+  const freeDays = (n, hol) => { const r = row(n); let k = 0; for (let d = 0; d < DAYS(); d++) if (r.r0[d] === '0' && r.r1[d] === '0' && reqOf(n.id, d) !== 'OFF' && !isLocked(n.id, 0, d) && (!hol || isHol(d + 1))) k++; return k; };
+  const box = (id, on, txt) => `<label style="display:flex;gap:8px;align-items:flex-start;margin:8px 0;cursor:pointer"><input type="checkbox" id="${id}" ${on ? 'checked' : ''} style="margin-top:4px"><span>${txt}</span></label>`;
+  const ppl = fullPeople();
+  showDlg(`<h4>🎯 ขอคนครบ${tot ? ` · ตอนนี้ยังขาด ${tot} เวร` : ''}</h4>
+    <p class="hint">${auto ? 'AI จัดเต็มที่ตามเงื่อนไขปัจจุบันแล้ว ' : ''}เลือกสิ่งที่ยอมให้ทำเพิ่ม แล้ว AI จะจัดใหม่ทั้งเดือน</p>
+    ${G ? box('gfDbl', true, '<b>ให้ทุกระดับควงเวรได้ ช/บ และ ช/ด</b> (รวม PN/NA) · เวรเช้าขึ้นเป็น OT · ช/ด พัก 8 ชม.') : '<p style="color:var(--lime)">✅ เปิดควง ช/บ และ ช/ด ไว้แล้ว</p>'}
+    ${ppl.length ? '<p style="margin-top:10px"><b>เงื่อนไขรายบุคคลที่กันไว้</b> <span class="hint">(ติ๊กเฉพาะคนที่ตกลงแล้ว)</span></p>' : ''}
+    ${ppl.map(n => (noOTOf(n) ? box('gfO' + n.id, false, `<b>${esc(n.name)}</b>${onlyOf(n) ? ` (เฉพาะ ${esc(onlyOf(n))})` : ''} ติ๊ก "ไม่มี OT" ไว้ → ให้รับ OT ได้ <span class="hint">· ยังว่าง ${freeDays(n)} วัน</span>`) : '')
+      + (noHolOf(n) ? box('gfH' + n.id, false, `<b>${esc(n.name)}</b>${onlyOf(n) ? ` (เฉพาะ ${esc(onlyOf(n))})` : ''} ติ๊ก "ไม่ขึ้นวันหยุด" ไว้ → ให้ขึ้นวันหยุดได้ <span class="hint">· วันหยุดยังว่าง ${freeDays(n, true)} วัน</span>`) : '')).join('')}
+    <p class="hint" style="margin:10px 0">🛡️ กฎเดิมยังอยู่ครบ: ห้ามดึกต่อเช้า · พักหลังดึก · ดึกติดกัน · ทำงานติดกันไม่เกิน ${DB.rules.maxConsec || '-'} เวร · ช่องและคำขอที่ล็อกไม่ขยับ</p>
+    <div class="row"><button class="btn gold" onclick="runFull()">🎯 จัดใหม่ให้ครบ</button><button class="btn ghost" onclick="closeDlg()">ไว้ก่อน</button></div>`);
+}
+function runFull() {
+  const on = id => { const e = document.getElementById(id); return !!(e && e.checked); };
+  if (on('gfDbl')) { Object.assign(DB.rules, FULL_ON); markCustom(); }
+  fullPeople().forEach(n => { const o = on('gfO' + n.id), h = on('gfH' + n.id); if (o) n.noOT = false; if (h) n.noHol = false; });
+  closeDlg(); render(); regen({ fresh: true, full: true });
 }
 function applyFix(kind) {
   if (kind === 'streak') { DB.rules.maxConsec = (+DB.rules.maxConsec || 7) + 1; toast(`ปรับทำงานติดกันสูงสุดเป็น ${DB.rules.maxConsec} เวร`, 'ok'); }
@@ -1009,7 +1030,7 @@ function openDiagnose() {
   const sugg = [];
   if (cap.capacity < cap.demand) sugg.push(`<b>กำลังคนไม่พอตามกฎปัจจุบัน:</b> ต้องการ ${cap.demand} เวร แต่พยาบาล ${cap.haveNurses} คนทำได้สูงสุดราว ${cap.capacity} เวร (คนละไม่เกิน ~${cap.maxPerNurse} เวร/เดือน) → ควรมีประมาณ <b>${cap.needNurses} คน</b> หรือลดจำนวนคนต่อกะ / ผ่อนกฎ`);
   else sugg.push(`กำลังคนรวมพอในภาพรวม (ต้องการ ${cap.demand} · ทำได้สูงสุดราว ${cap.capacity} เวร) ปัญหาอยู่ที่การกระจายบางวันบางกะ`);
-  if (canGoFull()) sugg.unshift('<b>ดันเวรเช้าขึ้นเป็น OT ได้อีก</b> โดยให้ทุกระดับควง ช+บ และ ช+ด → <button class="btn gold mini" onclick="goFull()">🎯 ขอคนครบ (ไม่จำกัด OT)</button>');
+  if (canFull()) sugg.unshift('<b>ดันเวรเช้าขึ้นเป็น OT ได้อีก</b> โดยให้ควง ช/บ, ช/ด หรือปลดเงื่อนไขรายบุคคล → <button class="btn gold mini" onclick="goFull()">🎯 ขอคนครบ (ไม่จำกัด OT)</button>');
   const resv = DB.nurses.filter(isReserve), canFill = sh.reduce((a, x) => a + Math.min(x.short, reserveFor(x.day - 1, x.shift).length), 0);
   if (resv.length) sugg.push(canFill ? `มีเวรเสริม ${resv.length} คน ช่วยเติมได้ → <button class="btn gold mini" onclick="fillReserve()">🙋 เติมเวรเสริมให้ช่องที่ขาด</button> <span class="hint">หรือเลือกคนเองในตารางด้านล่าง</span>` : `มีเวรเสริม ${resv.length} คน แต่ไม่ว่างในวัน/กะที่ขาด`);
   else sugg.push('ถ้ามีคนมาช่วย เพิ่มชื่อใน ⚙️ รายชื่อพยาบาล แล้วติ๊ก <b>🙋 เวรเสริม (จัดเวรที่ขาด)</b> หรือ <b>💰 OT</b> แล้วกดจัดต่อ AI จะลงให้เอง');
@@ -1457,7 +1478,7 @@ function toast(msg, kind, ms) {
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (document.getElementById('dlg')) closeDlg(); else if (document.getElementById('reqMenu')) document.getElementById('reqMenu').remove(); else if (drawerOpen()) closeDrawer(); else if (editingId) cancelInline(); } });
 
 /* ══════════════ เวอร์ชัน · แจ้งปัญหา · เตือนสำรองข้อมูล ══════════════ */
-const APP_VERSION = '3.1', APP_DATE = '25 ธ.ค. 2569';
+const APP_VERSION = '3.2', APP_DATE = '25 ธ.ค. 2569';
 const CONF = () => (window.HNSS_CONFIG || {});
 function feedbackInfo() {
   const n = DB.nurses.length, prof = DB.profile === 'gov' ? 'รัฐ 8 ชม.' : DB.profile === 'priv' ? 'เอกชน 12 ชม.' : 'กำหนดเอง';

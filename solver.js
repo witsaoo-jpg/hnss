@@ -769,6 +769,117 @@
     return S;
   }
 
+  // ---------- เติมคนให้ครบ: คำนวณแนวเวรทั้งเดือนที่ดีที่สุดของทีละคน (DP ภายใต้กฎแข็งทุกข้อ) วนทุกคนจนช่องขาดน้อยที่สุด ----------
+  function lineSearch(P, cfg, S, N, D, rng, ms) {
+    if (!cfg.rules.otEnabled) return S;
+    let ev = evaluate(P, cfg, S, N, D); if (!ev.deficit) return S;
+    const end = Date.now() + ms, X = ctxOf(cfg, N, D), locks = cfg.locks || {}, R = cfg.rules, codes = P.shiftCodes;
+    const NC = R.nightCodes || codes.filter(c => P.shiftMap[c].start >= 19 || P.shiftMap[c].start < 5), isN = o => o.some(c => NC.includes(c));
+    const MR = cfg.maxRun || {}, lim = Math.min(...NC.map(c => MR[c] || 99), 99), maxC = R.maxConsecutive > 0 ? R.maxConsecutive : 99;
+    const F = cfg.otFirst || codes[0];
+    const OPT = [[]].concat(codes.map(c => [c]));
+    for (let a = 0; a < codes.length; a++) for (let b = a + 1; b < codes.length; b++) if (allowedPair(cfg, codes[a], codes[b])) OPT.push([codes[a], codes[b]]);
+    const nO = OPT.length, ok2 = OPT.map(x => OPT.map(y => !x.some(p => y.some(q => forbidNext(cfg, p, q))) && !(R.forbidConsecutiveDouble && x.length === 2 && y.length === 2)));
+    const need = {}; for (const sc of cfg.shifts) need[sc.c] = P.dayInfo.map(x => (x.hol && sc.minHoliday != null) ? sc.minHoliday : sc.min);
+    const lk = (i, r, d) => locks[`${i}|${r}|${d}`];
+    // ตัวเลือกที่ลงได้ของแต่ละคนแต่ละวัน (ช่องล็อก · ลา · เฉพาะกะ · ไม่ขึ้นวันหยุด · คำขอที่ล็อก)
+    const who = [], can = [], st0 = [], tgt = [];
+    for (let i = 0; i < N; i++) {
+      const nur = cfg.nurses[i]; can.push(null); st0.push(null); tgt.push(0);
+      if (nur.head || nur.reserve || nur.noOT) continue;
+      const rq = X.reqs[i], days = [];
+      for (let d = 0; d < D; d++) {
+        const L0 = lk(i, 0, d), L1 = lk(i, 1, d), leave = isLeave(P, S.r1[i][d]), v1 = leave ? S.r1[i][d] : L1;
+        const fixS = [L0, v1].filter(c => c != null && isShift(P, c)), room = (L0 == null ? 1 : 0) + (v1 == null ? 1 : 0);
+        const list = [];
+        OPT.forEach((o, k) => {
+          if (!fixS.every(c => o.includes(c)) || o.length - fixS.length > (leave ? 0 : room)) return;
+          const free = o.filter(c => !fixS.includes(c));
+          if (free.length) {
+            if (nur.noHol && P.dayInfo[d].hol) return;
+            if (nur.only && free.some(c => c !== nur.only)) return;
+            if (rq.some(q => q.d === d && q.hard && ((q.t === 'N' && free.includes(q.c)) || (q.t === 'ONLY' && free.some(c => c !== q.c))))) return;
+          }
+          if (o.length === 2 && nur.noDouble && !fixS.length) return;
+          list.push(k);
+        });
+        days.push(list);
+      }
+      let sk = 0, nr = 0, last = 0;                         // ต่อจากเดือนก่อน
+      for (let k = 0; k < X.K; k++) {
+        const o = [X.prev.r0[i] ? X.prev.r0[i][k] : ZERO, X.prev.r1[i] ? X.prev.r1[i][k] : ZERO].filter(c => isShift(P, c));
+        sk = o.length ? sk + o.length : 0; nr = isN(o) ? nr + 1 : 0;
+        last = OPT.findIndex(z => z.length === o.length && z.every(c => o.includes(c))); if (last < 0) last = 0;
+      }
+      can[i] = days; st0[i] = [Math.min(sk, 20), Math.min(nr, 3), last]; tgt[i] = nur.target || 0; who.push(i);
+    }
+    if (!who.length) return S;
+    const SK = Math.min(maxC, 60) + 1, NS = SK * 4 * nO, boost = {}; codes.forEach(c => { boost[c] = new Float64Array(D); });
+    const solveLine = (i, val, lam) => {
+      let cur = new Float64Array(NS).fill(-1e9); const back = [];
+      cur[(Math.min(st0[i][0], SK - 1) * 4 + st0[i][1]) * nO + st0[i][2]] = 0;
+      for (let d = 0; d < D; d++) {
+        const nx = new Float64Array(NS).fill(-1e9), bk = new Int32Array(NS).fill(-1), list = can[i][d];
+        for (let q = 0; q < NS; q++) {
+          const v = cur[q]; if (v < -1e8) continue;
+          const oi = q % nO, h = (q - oi) / nO, nr = h % 4, sk = (h - nr) / 4;
+          for (const j of list) {
+            const o = OPT[j]; if (!ok2[oi][j]) continue;
+            const n = isN(o); if (R.restAfterNights && nr >= 2 && o.length && !n) continue;
+            const ns = o.length ? sk + o.length : 0, nn = n ? nr + 1 : 0;
+            if (ns >= SK || nn > lim) continue;
+            const q2 = (ns * 4 + Math.min(nn, 3)) * nO + j; let w = v + (o.length ? lam : 0);
+            for (const c of o) w += val[c][d];
+            if (w > nx[q2]) { nx[q2] = w; bk[q2] = q; }
+          }
+        }
+        back.push(bk); cur = nx;
+      }
+      let b = -1, bv = -1e8; for (let q = 0; q < NS; q++) if (cur[q] > bv) { bv = cur[q]; b = q; }
+      if (b < 0) return null;
+      const line = new Array(D); for (let d = D - 1; d >= 0; d--) { line[d] = OPT[b % nO]; b = back[d][b]; }
+      return line;
+    };
+    // แยกแถว: วันทำการให้ครบเป้าพอดี ที่เหลือเป็น OT (เวรเช้าขึ้น OT ก่อน)
+    const split = (i, line) => {
+      const r0 = new Array(D).fill(ZERO), r1 = new Array(D).fill(ZERO), free = []; let main = 0;
+      for (let d = 0; d < D; d++) {
+        const L0 = lk(i, 0, d), L1 = lk(i, 1, d), o = line[d];
+        if (isLeave(P, S.r1[i][d])) { r1[d] = S.r1[i][d]; main++; if (o.length) r0[d] = o[0]; continue; }
+        if (!o.length) continue;
+        if (L1 != null) { if (isShift(P, L1)) { r1[d] = L1; main++; } const x = o.find(c => c !== L1); if (x) r0[d] = x; continue; }
+        if (L0 != null) { if (isShift(P, L0)) r0[d] = L0; const x = o.find(c => c !== L0); if (x) { r1[d] = x; main++; } continue; }
+        if (o.length === 2) { const x = o.includes(F) ? F : o[0]; r0[d] = x; r1[d] = o.find(c => c !== x); main++; } else free.push(d);
+      }
+      let k = tgt[i] - main; if (k < 0 || k > free.length) return null;
+      free.map(d => [(line[d][0] === F ? 1 : 0) + rng() * 0.5, d]).sort((a, b) => a[0] - b[0]).forEach(([, d]) => { if (k > 0) { r1[d] = line[d][0]; k--; } else r0[d] = line[d][0]; });
+      return [r0, r1];
+    };
+    let best = clone(S), bev = ev, it = 0, last = 0;
+    const cov = coverOf(P, cfg, S, N, D).cov;
+    while (bev.deficit > 0 && Date.now() < end) {
+      it++;
+      const i = who[Math.floor(rng() * who.length)], val = {};
+      for (let d = 0; d < D; d++) for (const v of [S.r0[i][d], S.r1[i][d]]) if (isShift(P, v)) cov[v][d]--;
+      for (const c of codes) { val[c] = new Float64Array(D); for (let d = 0; d < D; d++) val[c][d] = (cov[c][d] < need[c][d] ? 1 + boost[c][d] : -0.3) + rng() * 0.15; }
+      for (const q of X.reqs[i]) { if (q.t === 'OFF') codes.forEach(c => { val[c][q.d] -= 0.4; }); else if (q.t === 'N') val[q.c][q.d] -= 0.4; else if (q.t === 'W') val[q.c][q.d] += 0.4; }
+      let rows = null; for (const lam of [0, 0.3, 0.8, 2]) { const ln = solveLine(i, val, lam); rows = ln && split(i, ln); if (rows) break; }
+      const o0 = S.r0[i], o1 = S.r1[i];
+      if (rows) {
+        S.r0[i] = rows[0]; S.r1[i] = rows[1];
+        const e2 = evaluate(P, cfg, S, N, D);
+        if (e2.hard > ev.hard || e2.deficit > bev.deficit + 3) { S.r0[i] = o0; S.r1[i] = o1; }
+        else { ev = e2; if (ev.hard < bev.hard || (ev.hard === bev.hard && (ev.deficit < bev.deficit || (ev.deficit === bev.deficit && ev.total < bev.total)))) { if (ev.deficit < bev.deficit || ev.hard < bev.hard) last = it; bev = ev; best = clone(S); } }
+      }
+      for (let d = 0; d < D; d++) for (const v of [S.r0[i][d], S.r1[i][d]]) if (isShift(P, v)) cov[v][d]++;
+      if (it % who.length === 0) for (const c of codes) for (let d = 0; d < D; d++) boost[c][d] = cov[c][d] < need[c][d] ? Math.min(boost[c][d] + 0.08, 1.2) : boost[c][d] * 0.9;   // ช่องที่ขาดค้างนาน → สำคัญขึ้น
+      if (it - last > 1500) { last = it; for (let k = 0; k < N; k++) { S.r0[k] = best.r0[k].slice(); S.r1[k] = best.r1[k].slice(); } ev = bev; codes.forEach(c => { cov[c] = coverOf(P, cfg, S, N, D).cov[c]; boost[c].fill(0); }); }
+    }
+    for (let k = 0; k < N; k++) { S.r0[k] = best.r0[k]; S.r1[k] = best.r1[k]; }
+    lineSearch.it = it;
+    return S;
+  }
+
   // ---------- คืนเวรเสริมที่ไม่จำเป็น: ถอนทีละเวร แล้วให้คนในหอรับแทนถ้าทำได้โดยไม่ผิดกฎและคนยังครบเท่าเดิม ----------
   function relieveExtra(P, cfg, S, N, D, rng) {
     const ex = cfg.nurses.map((n, i) => n.extra && !n.otStaff ? i : -1).filter(i => i >= 0); if (!ex.length) return S;
@@ -894,6 +1005,7 @@
           const a = anneal(P, cfg, S0, N, D, rng, { iters: Math.floor(per * 0.6), T0: 2500, T1: 60, loose: true, hardK: opts.hardK || 0.4 });
           const b = anneal(P, cfg, clone(a.last), N, D, rng, { iters: Math.floor(per * 0.2), T0: 600, T1: 20, loose: true });
           repair(P, cfg, b.best.S, N, D, rng);
+          lineSearch(P, cfg, b.best.S, N, D, rng, opts.lineMs || 1200);
           res = anneal(P, cfg, clone(b.best.S), N, D, rng, { iters: Math.floor(per * 0.2), T0: 300, T1: 0.5, lexi: true });
         } else if (opts.strategy === 'mix') {
           // แบบ C: วางชุดเวรก่อน → ค้นหากว้างให้คนครบ (เริ่มจากตารางที่มีชุดเวรแล้ว) → ขัดเกลาโดยห้ามคนขาดเพิ่ม
@@ -901,16 +1013,19 @@
           const a = anneal(P, cfg, S0, N, D, rng, { iters: Math.floor(per * f1), T0: 300, T1: 0.5 });
           const b = anneal(P, cfg, clone(a.best.S), N, D, rng, { iters: Math.floor(per * f2), T0: opts.cT0 || 1500, T1: 1, loose: opts.cLoose !== false });
           repair(P, cfg, b.best.S, N, D, rng);
+          lineSearch(P, cfg, b.best.S, N, D, rng, opts.lineMs || 1200);
           res = anneal(P, cfg, clone(b.best.S), N, D, rng, { iters: Math.floor(per * (1 - f1 - f2)), T0: opts.pT0 || 300, T1: 0.5, lexi: true });
         } else if (opts.strategy === 'pattern') {
           // แบบ A: วางชุดเวรให้สวยก่อน → เติมช่องที่ขาด (ยอมแยกชุด แต่ห้ามคนขาดเพิ่ม/ผิดกฎ)
           const a = anneal(P, cfg, S0, N, D, rng, { iters: it1, T0: 300, T1: 0.5 });
           repair(P, cfg, a.best.S, N, D, rng);
+          lineSearch(P, cfg, a.best.S, N, D, rng, opts.lineMs || 1200);
           res = anneal(P, cfg, clone(a.best.S), N, D, rng, { iters: it2, T0: 1000, T1: 0.5, lexi: true, loose: true });
         } else {
           // แบบ B (ค่าตั้งต้น): ให้คนครบทุกกะก่อน (ค้นหากว้าง) → ขัดเกลาชุดเวร/การกระจายเวร โดยห้ามคนขาดเพิ่ม/ผิดกฎ
           const a = anneal(P, cfg, S0, N, D, rng, { iters: it1, T0: opts.cT0 || 2000, T1: 1, loose: opts.cLoose !== false });
           repair(P, cfg, a.best.S, N, D, rng);
+          lineSearch(P, cfg, a.best.S, N, D, rng, opts.lineMs || 1200);
           res = anneal(P, cfg, clone(a.best.S), N, D, rng, { iters: it2, T0: opts.pT0 || 300, T1: 0.5, lexi: true });
         }
       }
@@ -1089,7 +1204,7 @@
     return { shortages, capacity: { demand, capacity, maxPerNurse: per, needNurses, haveNurses: N - cfg.nurses.filter(n => n.reserve).length }, ruleNames: RULE_TH };
   }
 
-  const api = { better, generateSchedule, precheck, evaluate, prepare, mulberry32, diagnose, RULE_TH };
+  const api = { better, generateSchedule, lineSearch, precheck, evaluate, prepare, mulberry32, diagnose, RULE_TH };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Solver = api;
 })(typeof window !== 'undefined' ? window : globalThis);
