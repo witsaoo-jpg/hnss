@@ -861,29 +861,34 @@ function regen(opts) {
   // โหมด "ชุดเวรก่อน": ค้นหาแบบวางชุดเวรทุกรอบ และเลือกผลตามคะแนนรวม (ยอมมีช่องว่างให้หัวหน้าหอเติมเอง)
   const patFirst = !!patternArr() && DB.rules.patternMode === 'first';
   const isBetter = (a, b) => patFirst ? (a.hard < b.hard || (a.hard === b.hard && a.total < b.total)) : Solver.better(a, b);
+  let boosted = false;
+  const capShort = (() => { try { const c = Solver.diagnose(cfg0, { r0: DB.nurses.map(n => row(n).r0.slice()), r1: DB.nurses.map(n => row(n).r1.slice()) }).capacity; return c.capacity < c.demand; } catch (e) { return false; } })();
   const autoFill = !opts.useReserve && DB.nurses.some(n => isAiRes(n) && !isOtStaff(n));
   let round = 0, stale = 0, best = null, fresh = !!opts.fresh || !!opts.useReserve || !hasSchedule();
   const before = fresh ? null : scoreNow();
   const keep = opts.useReserve ? { sched: clone(M().sched), short: shortList().reduce((a, x) => a + x.k, 0) } : null;   // ถ้าผลไม่ดีกว่าเดิม คืนตารางเดิม
+  const orig = fresh ? null : clone(M().sched);                 // กดซ้ำแล้วต้องไม่แย่กว่าเดิม
   const apply = out => { DB.nurses.forEach((n, i) => { M().sched[n.id] = { r0: out.schedule.r0[i].slice(), r1: out.schedule.r1[i].slice() }; }); };
   const finish = () => {
     BUSY = false; STOP = false;
     setGenBtn(hasSchedule() ? '🤖 AI จัดต่อ / หาดีที่สุด' : '🤖 AI สร้างตาราง', false);
     if (!best) return;
     if (keep && shortList().reduce((a, x) => a + x.k, 0) >= keep.short) { M().sched = keep.sched; render(); toast(`🙋 ลองขยับเวรคนอื่นแล้วยังไม่ดีกว่าเดิม จึงคงตารางเดิมไว้ (ขาด ${keep.short} ช่อง)`, 'warn', 7000); return; }
+    if (orig && before && isBetter(before, evOf(best.report))) { M().sched = orig; render(); toast(`✅ ค้นหาอีก ${round} รอบแล้ว ตารางเดิมยังดีที่สุด จึงคงไว้${shortList().length ? ` (ขาด ${shortList().reduce((a, x) => a + x.k, 0)} เวร)\n👉 กด 🔍 ทำไมยังไม่ครบ? เพื่อดูทางแก้` : ''}`, 'ok', 7000); return; }
     // เก็บภาพตาราง AI ไว้เทียบ: ช่องที่หัวหน้าหอแก้ภายหลังคือสิ่งที่ AI จะเรียนรู้ในเดือนถัดไป
     M().ai = {}; DB.nurses.forEach(n => { const rr = row(n); M().ai[n.id] = { r0: rr.r0.slice(), r1: rr.r1.slice() }; }); save();
     const r = best.report, perfect = r.hardViolations === 0 && r.deficitTotal === 0;
     let msg = (perfect ? '✅ ตารางสมบูรณ์' : '🤖 ยังไม่สมบูรณ์ — กดอีกครั้งเพื่อค้นหาต่อ')
       + ` · ค้นหา ${round} รอบ · คะแนน ${r.score.toLocaleString('th-TH')} (ยิ่งต่ำยิ่งดี)`
       + `\nคนขาด ${r.deficitTotal} · ผิดกฎ ${Math.round(r.hardViolations / 10000)} · OT ${r.otCountTotal} ครั้ง (${baht(r.otPayTotal)}) · ล็อก ${Object.keys(M().locks).length} ช่อง`;
+    if (boosted) msg += '\n🎯 เปิดควง ช/บ และ ช/ด ให้ทุกระดับแล้ว เพราะคนไม่พอ (ปิดได้ใน ⚙️ กฎการจัดเวร)';
     if (r.reqTotal) msg += `\n📝 คำขอทำตามได้ ${r.reqTotal - r.reqMiss}/${r.reqTotal}`;
     { const ps = patStats(); if (ps && ps.tot) msg += `\n🔁 ชุดเวร ${ps.pat.join('-')} ตรงแบบ ${ps.ok}/${ps.tot} ชุด`; }
     if (before && !isBetter(evOf(best.report), before)) msg += '\n(ตารางเดิมดีที่สุดแล้ว · ลอง 🎲 จัดแบบใหม่ เพื่อได้รูปแบบอื่น)';
     if (!perfect) msg += '\n👉 กด 🔍 ทำไมยังไม่ครบ? ที่แถบสรุป เพื่อดูสาเหตุและทางแก้';
     if (!perfect && pre.warnings.length) msg += '\n⚠ ' + pre.warnings.join('\n⚠ ');
     toast(msg, perfect ? 'ok' : 'warn', perfect ? 5000 : 8000);
-    if (!opts.full && r.deficitTotal > 0 && canFull()) { const k = `${DB.cur.y}-${DB.cur.m}`; if (!FULL_ASKED.has(k)) { FULL_ASKED.add(k); goFull(true); } }   // ถามครั้งเดียวต่อเดือน (ต่อการเปิดหน้าเว็บ)
+    if (!opts.full && r.deficitTotal > 0 && canGoFull()) { const k = `${DB.cur.y}-${DB.cur.m}`; if (!FULL_ASKED.has(k)) { FULL_ASKED.add(k); goFull(true); } }   // ถามครั้งเดียวต่อเดือน (ต่อการเปิดหน้าเว็บ)
   };
   const step = () => {
     if (STOP) return finish();
@@ -904,6 +909,11 @@ function regen(opts) {
       const r = best.report, perfect = r.hardViolations === 0 && r.deficitTotal === 0;
       setGenBtn(`⏹ หยุด · รอบ ${round}/${maxRounds} · ${perfect ? '✅' : 'ขาด ' + r.deficitTotal}`, true);
       const done = round >= maxRounds || (perfect && stale >= 2) || (!perfect && stale >= 4 && !(autoFill && round < 4));
+      if (!opts.full && !boosted && r.deficitTotal > 0 && (done || (round >= 2 && capShort)) && autoFullOn() && canGoFull()) {   // คนขาด → เปิดควง แล้วค้นหาต่อจากตารางนี้
+        boosted = true; Object.assign(DB.rules, FULL_ON); markCustom(); round = 0; stale = 0; render();
+        toast(`🎯 คนไม่พอ (ขาด ${r.deficitTotal} เวร) → AI กำลังควง ช/บ และ ช/ด เพิ่ม`, 'ok', 5000);
+        return setTimeout(step, 20);
+      }
       if (done) return finish();
       setTimeout(step, 20);
     } catch (e) {
@@ -927,6 +937,8 @@ function showDlg(html) {
 }
 /* 🎯 ขอคนครบ: เปิดควง ช+บ และ ช+ด ให้ทุกระดับ (เช้าขึ้นเป็น OT) · ไม่แตะกฎพัก/ดึกติดกัน/ทำงานติดกัน */
 const FULL_ASKED = new Set();
+// คนขาดแล้ว AI เปิดควง ช/บ, ช/ด ให้เองไหม · ค่าตั้งต้น = เปิด (ยกเว้นหอที่ปิด "อนุญาตควงเวร" ไว้เอง → ถามก่อน)
+const autoFullOn = () => DB.rules.autoFull ?? (DB.rules.allowDouble !== false);
 const FULL_ON = { allowDouble: true, doublePN: true, doubleMN: true, otEnabled: true };
 function canGoFull() {
   const R = DB.rules, keep = Object.assign({}, R), n0 = derivedRules().allowedDouble.length;
@@ -1170,7 +1182,9 @@ function removeLeave(k) {
   if (!confirm(`ลบประเภทลา ${DB.leaves[k].c}?`)) return;
   renameCode(DB.leaves[k].c, '0'); DB.leaves.splice(k, 1); render(); renderDrawer();
 }
-function setRule(f, v) { DB.rules[f] = v; markCustom(); render(); }
+function setRule(f, v) {
+  if (v === false && ['allowDouble', 'doublePN', 'doubleMN'].includes(f)) DB.rules.autoFull = false;      // ปิดควงเอง = AI ต้องไม่เปิดกลับ
+  DB.rules[f] = v; if (['allowDouble', 'doublePN', 'doubleMN', 'autoFull'].includes(f)) setTimeout(renderDrawer, 0); markCustom(); render(); }
 function toggleWeekday(wd) {
   const k = DB.workWeekdays.indexOf(wd);
   if (k >= 0) DB.workWeekdays.splice(k, 1); else DB.workWeekdays.push(wd);
@@ -1269,6 +1283,7 @@ function renderDrawer() {
         <option value="flex" ${DB.rules.patternMode === 'flex' ? 'selected' : ''}>ยืดหยุ่น (คนครบก่อน)</option>
         <option value="first" ${DB.rules.patternMode === 'first' ? 'selected' : ''}>ชุดเวรก่อน (อาจเหลือช่องว่างให้เติมเอง)</option></select>` : ''}</div>
     <div class="rule"><span>ห้ามเวรดึก/กลางคืน ต่อเวรเช้าวันถัดไป</span><label class="tog"><input type="checkbox" ${R.noNightToMorning ? 'checked' : ''} onchange="setRule('noNightToMorning',this.checked)"></label></div>
+    <div class="rule"><span>🎯 <b>คนขาด → AI ควงเวรให้เองจนครบที่สุด</b> (ช/บ, ช/ด ทุกระดับ · ไม่จำกัด OT · กฎพักยังอยู่ครบ)</span><label class="tog"><input type="checkbox" ${autoFullOn() ? 'checked' : ''} onchange="setRule('autoFull',this.checked)"></label></div>
     <div class="rule"><span>PN/NA ควงเวรได้ด้วย (ต้องเปิด "อนุญาตควงเวร")</span><label class="tog"><input type="checkbox" ${R.doublePN ? 'checked' : ''} onchange="setRule('doublePN',this.checked)"></label></div>
     <div class="rule"><span>อนุญาตควงเวรในวันเดียว (เช่น ช+บ) · เฉพาะ L1–L5</span><label class="tog"><input type="checkbox" ${R.allowDouble ? 'checked' : ''} onchange="setRule('allowDouble',this.checked)"></label></div>
     <div class="rule"><span>ควง เช้า+ดึก ในวันเดียวได้ (ช 08–16 แล้วขึ้น ด 24:00 · พัก 8 ชม.) · ต้องเปิด "อนุญาตควงเวร"</span><label class="tog"><input type="checkbox" ${R.doubleMN ? 'checked' : ''} onchange="setRule('doubleMN',this.checked)"></label></div>
@@ -1478,7 +1493,7 @@ function toast(msg, kind, ms) {
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (document.getElementById('dlg')) closeDlg(); else if (document.getElementById('reqMenu')) document.getElementById('reqMenu').remove(); else if (drawerOpen()) closeDrawer(); else if (editingId) cancelInline(); } });
 
 /* ══════════════ เวอร์ชัน · แจ้งปัญหา · เตือนสำรองข้อมูล ══════════════ */
-const APP_VERSION = '3.2', APP_DATE = '25 ธ.ค. 2569';
+const APP_VERSION = '3.3', APP_DATE = '25 ธ.ค. 2569';
 const CONF = () => (window.HNSS_CONFIG || {});
 function feedbackInfo() {
   const n = DB.nurses.length, prof = DB.profile === 'gov' ? 'รัฐ 8 ชม.' : DB.profile === 'priv' ? 'เอกชน 12 ชม.' : 'กำหนดเอง';
