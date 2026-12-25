@@ -191,8 +191,12 @@ const tgtOn = (s, d) => (isHol(d + 1) && tgtHolOf(s) != null) ? tgtHolOf(s) : (+
 const onlyOf = n => (!isHead(n) && n.only && shiftOf(n.only)) ? n.only : '';
 const noOTOf = n => !isHead(n) && !!n.noOT;
 const noHolOf = n => !isHead(n) && !!n.noHol;
-const isReserve = n => !isHead(n) && !!n.reserve;          // เวรเสริม: AI ยังไม่จัด คนจัดใส่ให้เมื่อคนขาด
-const condText = n => [isReserve(n) ? '🙋 เวรเสริม' : '', onlyOf(n) ? 'เฉพาะ ' + onlyOf(n) : '', noOTOf(n) ? 'ไม่มี OT' : '', noHolOf(n) ? 'หยุดวันหยุด' : ''].filter(Boolean);
+// คนที่ไม่มีวันทำการ ลงได้เฉพาะแถว OT มี 3 แบบ
+//   reserve = เวรเสริม รอคนจัดใส่ให้ · resAuto = เวรเสริม AI จัดให้เฉพาะช่องที่ขาด · otOnly = ดึงอัตรากำลังมาส่งเวร OT (AI เกลี่ย OT ร่วมกับคนในหอ)
+const isReserve = n => !isHead(n) && !!(n.reserve || n.resAuto || n.otOnly);
+const isOtStaff = n => !isHead(n) && !!n.otOnly && !n.reserve && !n.resAuto;
+const isAiRes = n => !isHead(n) && !n.reserve && !!(n.resAuto || n.otOnly);      // AI จัดให้ได้เลย
+const condText = n => [isOtStaff(n) ? '💰 เฉพาะ OT' : isAiRes(n) ? '🙋 เสริมที่ขาด' : isReserve(n) ? '🙋 เวรเสริม' : '', onlyOf(n) ? 'เฉพาะ ' + onlyOf(n) : '', noOTOf(n) ? 'ไม่มี OT' : '', noHolOf(n) ? 'หยุดวันหยุด' : ''].filter(Boolean);
 const holList = () => { const a = []; for (let d = 1; d <= DAYS(); d++) if (isHol(d)) a.push(d); return a; };
 function workDaysInMonth() { let n = 0; for (let d = 1; d <= DAYS(); d++) if (!isHol(d)) n++; return n; }
 function monthTarget() {
@@ -204,7 +208,7 @@ const isHead = n => !!n && String(n.pos || '').includes('หนต');
 const headShiftCode = () => (DB.headShift && shiftOf(DB.headShift)) ? DB.headShift : (DB.shifts[0] ? DB.shifts[0].c : '');
 const isSenior = n => (LEVEL_RANK[n.pos] ?? 0) >= (LEVEL_RANK[DB.seniorLevel] ?? 4);
 // ไม่มีใครในหอถึงระดับอาวุโสที่ตั้งไว้ → ไม่ใช้เงื่อนไขอาวุโส (ไม่งั้นจะขาดทุกกะตลอดเดือน)
-const seniorUsable = () => DB.nurses.some(n => !isHead(n) && !isReserve(n) && isSenior(n));
+const seniorUsable = () => DB.nurses.some(n => !isHead(n) && (!isReserve(n) || isAiRes(n)) && isSenior(n));
 const minSenOf = s => (+s.minSenior > 0 && seniorUsable()) ? +s.minSenior : 0;
 const canDouble = n => DOUBLE_OK.includes(n.pos) || !!DB.rules.doublePN;
 function nurseTarget(n) {
@@ -252,6 +256,11 @@ function derivedRules() {
       if (a === b || nights.includes(b) || nights.includes(a)) continue;
       if (Math.abs(((a.start + a.hours) % 24) - (b.start % 24)) < 1e-6) allowedDouble.push([a.c, b.c]);
     }
+  }
+  // ควง เช้า+ดึก (ช 08–16 แล้วขึ้น ด 24:00): มีเวลาพักระหว่างเวรอย่างน้อย 8 ชม.
+  if (R.allowDouble && R.doubleMN && morning) for (const n of nights) {
+    const st = n.start < morning.start ? n.start + 24 : n.start;
+    if (st - (morning.start + morning.hours) >= 8 - 1e-6) allowedDouble.push([morning.c, n.c]);
   }
   return {
     maxConsecutive: +R.maxConsec || 0,
@@ -650,10 +659,10 @@ function renderStats() {
   const otTotal = DB.nurses.reduce((a, n) => a + payOf(n).otPay, 0);
   const payTotal = DB.nurses.reduce((a, n) => a + payOf(n).total, 0);
   document.getElementById('stats').innerHTML = `
-    <span class="stat s-cyan">👩‍⚕️ พยาบาล<b>${DB.nurses.filter(n => !isReserve(n)).length}</b> คน${DB.nurses.some(isReserve) ? `<small style="opacity:.8"> · 🙋 เสริม ${DB.nurses.filter(isReserve).length}</small>` : ''}</span>
+    <span class="stat s-cyan">👩‍⚕️ พยาบาล<b>${DB.nurses.filter(n => !isReserve(n)).length}</b> คน${DB.nurses.some(n => isReserve(n) && !isOtStaff(n)) ? `<small style="opacity:.8"> · 🙋 เสริม ${DB.nurses.filter(n => isReserve(n) && !isOtStaff(n)).length}</small>` : ''}${DB.nurses.some(isOtStaff) ? `<small style="opacity:.8"> · 💰 OT ${DB.nurses.filter(isOtStaff).length}</small>` : ''}</span>
     <span class="stat s-lime">📅 วันทำการเดือนนี้<b>${workDaysInMonth()}</b>/${D}</span>
     ${DB.shifts.map(s => `<span class="stat" style="color:${s.col};border-color:${s.col}88">${esc(s.n)}/วัน<b>${s.tgt}</b>${tgtHolOf(s) != null ? `<small style="opacity:.75"> · หยุด ${tgtHolOf(s)}</small>` : ''}</span>`).join('')}
-    ${short ? `<span class="stat s-red">⚠️ วันขาดเวร<b>${short}</b></span><button class="btn danger mini" style="padding:5px 10px" onclick="openDiagnose()">🔍 ทำไมยังไม่ครบ?</button>${DB.nurses.some(isReserve) ? `<button class="btn gold mini" style="padding:5px 10px" onclick="fillReserve()">🙋 เติมเวรเสริม</button>` : ''}` : `<span class="stat s-lime">✅ ครบทุกวัน</span>`}
+    ${short ? `<span class="stat s-red">⚠️ วันขาดเวร<b>${short}</b></span><button class="btn danger mini" style="padding:5px 10px" onclick="openDiagnose()">🔍 ทำไมยังไม่ครบ?</button>${canGoFull() ? `<button class="btn gold mini" style="padding:5px 10px" onclick="goFull()">🎯 ขอคนครบ</button>` : ''}${DB.nurses.some(isReserve) ? `<button class="btn gold mini" style="padding:5px 10px" onclick="fillReserve()">🙋 เติมเวรเสริม</button>` : ''}` : `<span class="stat s-lime">✅ ครบทุกวัน</span>`}
     ${(() => { const ps = patStats(); return ps && ps.tot ? `<span class="stat ${ps.ok === ps.tot ? 's-lime' : 's-cyan'}" title="ชุดเวรที่เรียงตามแบบ ${ps.pat.join('-')}">🔁 ชุด ${ps.pat.join('-')}<b>${ps.ok}/${ps.tot}</b></span>` : ''; })()}
     ${(() => { const q = reqStats(); return q.tot ? `<span class="stat ${q.met === q.tot ? 's-lime' : 's-mag'}" title="คำขอที่ทำตามได้">📝 คำขอ<b>${q.met}/${q.tot}</b></span>` : ''; })()}
     <span class="stat s-mag">💰 OT<b>${baht(otTotal)}</b> · รวม<b>${baht(payTotal)}</b></span>
@@ -749,7 +758,8 @@ function shiftMonth(k) {
 
 /* ══════════════ AI จัดเวร ══════════════ */
 function buildCfg(o) {
-  const useRes = !!(o && o.useReserve);      // ให้ AI ใช้คนเวรเสริมช่วยด้วย (เฉพาะแถว OT)
+  const homeOnly = !!(o && o.homeOnly);      // รอบแรกๆ: จัดคนในหอให้สุดก่อน ยังไม่ใช้เวรเสริม (จัดเวรที่ขาด)
+  const useRes = n => isAiRes(n) || !!(o && o.useReserve);      // คนเวรเสริมที่ให้ AI จัดได้ (เฉพาะแถว OT)
   const D = DAYS();
   const locks = {}, hs = headShiftCode(), reqLocked = {};
   DB.nurses.forEach((n, i) => {
@@ -762,9 +772,9 @@ function buildCfg(o) {
       for (let d = 0; d < D; d++) {
         const q = reqOf(n.id, d), k0 = `${i}|0|${d}`;
         locks[`${i}|1|${d}`] = r.r1[d];
-        if (!useRes) locks[k0] = r.r0[d];
+        if (!useRes(n)) locks[k0] = r.r0[d];
         else if (!has(locks, k0)) {
-          if (q === 'OFF' || r.r1[d] !== '0' || (offers && !q.startsWith('W:'))) locks[k0] = '0';
+          if ((homeOnly && !isOtStaff(n)) || q === 'OFF' || r.r1[d] !== '0' || (offers && !q.startsWith('W:'))) locks[k0] = '0';
         }
       }
       return;
@@ -800,7 +810,7 @@ function buildCfg(o) {
       return o;
     }),
     leaves: DB.leaves.map(l => ({ c: l.c, n: l.n, pay: +l.pay || 0 })),
-    nurses: DB.nurses.map(n => ({ id: n.id, name: n.name, pos: n.pos, head: isHead(n), senior: isSenior(n), reserve: isReserve(n) && !useRes, extra: isReserve(n) && useRes, noDouble: !canDouble(n) || isReserve(n) || !!onlyOf(n), only: onlyOf(n) || null, noOT: noOTOf(n), noHol: noHolOf(n), target: isReserve(n) ? payOf(n).work : nurseTarget(n) })),
+    nurses: DB.nurses.map(n => ({ id: n.id, name: n.name, pos: n.pos, head: isHead(n), senior: isSenior(n), reserve: isReserve(n) && !useRes(n), extra: isReserve(n) && useRes(n), otStaff: isOtStaff(n), noDouble: !canDouble(n) || isReserve(n) || !!onlyOf(n), only: onlyOf(n) || null, noOT: noOTOf(n), noHol: noHolOf(n), target: isReserve(n) ? payOf(n).work : nurseTarget(n) })),
     reqLocked, rules: derivedRules(),
     pattern: patternArr(),
     patternWeight: DB.rules.patternMode === 'flex' ? 150 : DB.rules.patternMode === 'first' ? 1500 : 500,
@@ -815,7 +825,7 @@ function buildCfg(o) {
       const [id, d] = k.split('|').map(Number), i = DB.nurses.findIndex(x => x.id === id);
       if (i < 0 || d >= D) return null;
       if (isReserve(DB.nurses[i])) {             // วัน/กะที่ส่งชื่อมา: ห้ามลงกะอื่น
-        if (!useRes || q === 'OFF') return null;
+        if (!useRes(DB.nurses[i]) || q === 'OFF') return null;
         const [t, c] = q.split(':'); return { i, d, t: t === 'W' ? 'ONLY' : 'N', c, hard: true };
       }
       if (q === 'OFF') return { i, d, t: 'OFF' };
@@ -851,6 +861,7 @@ function regen(opts) {
   // โหมด "ชุดเวรก่อน": ค้นหาแบบวางชุดเวรทุกรอบ และเลือกผลตามคะแนนรวม (ยอมมีช่องว่างให้หัวหน้าหอเติมเอง)
   const patFirst = !!patternArr() && DB.rules.patternMode === 'first';
   const isBetter = (a, b) => patFirst ? (a.hard < b.hard || (a.hard === b.hard && a.total < b.total)) : Solver.better(a, b);
+  const autoFill = !opts.useReserve && DB.nurses.some(n => isAiRes(n) && !isOtStaff(n));
   let round = 0, stale = 0, best = null, fresh = !!opts.fresh || !!opts.useReserve || !hasSchedule();
   const before = fresh ? null : scoreNow();
   const keep = opts.useReserve ? { sched: clone(M().sched), short: shortList().reduce((a, x) => a + x.k, 0) } : null;   // ถ้าผลไม่ดีกว่าเดิม คืนตารางเดิม
@@ -877,19 +888,21 @@ function regen(opts) {
     if (STOP) return finish();
     try {
       round++;
-      const cfg = buildCfg(opts);
+      // มีเวรเสริม (จัดเวรที่ขาด): 2 รอบแรกจัดเฉพาะคนในหอ ถ้าครบแล้วก็ไม่ต้องใช้เวรเสริมเลย
+      const homeOnly = autoFill && (round <= 2 || (best && best.report.deficitTotal === 0 && !best.usedAuto));
+      const cfg = buildCfg(homeOnly ? Object.assign({}, opts, { homeOnly: true }) : opts);
       RUN++; cfg.seed = 7 + RUN * 101 + (Date.now() % 997);
-      const init = (fresh && round === 1) ? null : { r0: DB.nurses.map(n => row(n).r0), r1: DB.nurses.map(n => row(n).r1) };
+      const init = (fresh && round === 1) ? null : { r0: DB.nurses.map(n => homeOnly && isAiRes(n) && !isOtStaff(n) ? row(n).r0.map((v, d) => isLocked(n.id, 0, d) ? v : '0') : row(n).r0), r1: DB.nurses.map(n => row(n).r1) };
       // สลับวิธีค้นหา: รอบคี่เน้นคนครบก่อน · รอบคู่เน้นชุดเวรก่อน แล้วเลือกผลที่ คนครบ > ชุดเวร/การกระจาย
       const out = Solver.generateSchedule(cfg, { iters, init, strategy: patFirst ? 'pattern' : best && best.report.deficitTotal > 0 ? (round % 2 ? 'cover' : 'tight') : round % 2 === 0 ? 'pattern' : 'cover' });
       if (!best || isBetter(evOf(out.report), evOf(best.report))) {
         const gain = !best ? Infinity : patFirst ? best.report.score - out.report.score : (out.report.hardViolations < best.report.hardViolations || out.report.deficitTotal < best.report.deficitTotal) ? Infinity : best.report.score - out.report.score;
-        best = out; apply(out); render();
+        best = out; best.usedAuto = !homeOnly; apply(out); render();
         stale = gain < 50 ? stale + 1 : 0;
       } else stale++;
       const r = best.report, perfect = r.hardViolations === 0 && r.deficitTotal === 0;
       setGenBtn(`⏹ หยุด · รอบ ${round}/${maxRounds} · ${perfect ? '✅' : 'ขาด ' + r.deficitTotal}`, true);
-      const done = round >= maxRounds || (perfect && stale >= 2) || (!perfect && stale >= 4);
+      const done = round >= maxRounds || (perfect && stale >= 2) || (!perfect && stale >= 4 && !(autoFill && round < 4));
       if (done) return finish();
       setTimeout(step, 20);
     } catch (e) {
@@ -910,6 +923,19 @@ function showDlg(html) {
   el.innerHTML = `<div class="sec">${html}</div>`;
   el.addEventListener('click', e => { if (e.target === el) closeDlg(); });
   document.body.appendChild(el);
+}
+/* 🎯 ขอคนครบ: เปิดควง ช+บ และ ช+ด ให้ทุกระดับ (เช้าขึ้นเป็น OT) · ไม่แตะกฎพัก/ดึกติดกัน/ทำงานติดกัน */
+const FULL_ON = { allowDouble: true, doublePN: true, doubleMN: true, otEnabled: true };
+function canGoFull() {
+  const R = DB.rules, keep = Object.assign({}, R), n0 = derivedRules().allowedDouble.length;
+  Object.assign(R, FULL_ON); const n1 = derivedRules().allowedDouble.length;
+  Object.keys(FULL_ON).forEach(k => { if (k in keep) R[k] = keep[k]; else delete R[k]; });
+  return n1 > n0 || !R.otEnabled || (n1 > 0 && !R.doublePN && DB.nurses.some(n => !isHead(n) && !DOUBLE_OK.includes(n.pos)));
+}
+function goFull() {
+  if (BUSY) return;
+  if (!confirm('🎯 ขอคนครบ (ไม่จำกัด OT)\n\nจะเปิดให้ทุกระดับควง ช+บ และ ช+ด (พัก 8 ชม.) โดยเวรเช้าขึ้นเป็น OT แล้วจัดตารางใหม่ทั้งเดือน\n• ช่องและคำขอที่ล็อกไว้ไม่ขยับ\n• กฎพักหลังดึก ดึกติดกัน และทำงานติดกันยังใช้ตามเดิม\n\nดำเนินการเลยไหม?')) return;
+  Object.assign(DB.rules, FULL_ON); markCustom(); closeDlg(); render(); regen({ fresh: true });
 }
 function applyFix(kind) {
   if (kind === 'streak') { DB.rules.maxConsec = (+DB.rules.maxConsec || 7) + 1; toast(`ปรับทำงานติดกันสูงสุดเป็น ${DB.rules.maxConsec} เวร`, 'ok'); }
@@ -952,15 +978,18 @@ function fillReserve() {
   closeDlg(); render(); toast(`🙋 ลงเวรเสริมให้ ${put} ช่อง · ${left ? `ยังขาดอีก ${left} ช่อง` : '✅ ครบทุกกะแล้ว'}`, left ? 'warn' : 'ok', 6000);
 }
 function clearReserve() {
-  DB.nurses.filter(isReserve).forEach(n => { const r = row(n); for (let d = 0; d < DAYS(); d++) { if (!isLocked(n.id, 0, d)) r.r0[d] = '0'; if (!isLocked(n.id, 1, d)) r.r1[d] = '0'; } });
+  DB.nurses.filter(n => isReserve(n) && !isOtStaff(n)).forEach(n => { const r = row(n); for (let d = 0; d < DAYS(); d++) { if (!isLocked(n.id, 0, d)) r.r0[d] = '0'; if (!isLocked(n.id, 1, d)) r.r1[d] = '0'; } });
   render(); toast('🙋 เอาเวรเสริมออกแล้ว (ช่องที่ล็อกยังอยู่)');
 }
-function setReserve(id, on) {
+function setReserve(id, on, key) {            // key: reserve | resAuto | otOnly
   const n = DB.nurses.find(x => x.id === id); if (!n) return;
-  if (on && row(n).r0.concat(row(n).r1).some(v => shiftOf(v)) && confirm(`${n.name} มีเวรในเดือนนี้อยู่แล้ว ล้างเวรเดิมออกไหม? (ช่องที่ล็อกยังอยู่)`)) {
+  key = key || 'reserve';
+  if (on && !isReserve(n) && row(n).r0.concat(row(n).r1).some(v => shiftOf(v)) && confirm(`${n.name} มีเวรในเดือนนี้อยู่แล้ว ล้างเวรเดิมออกไหม? (ช่องที่ล็อกยังอยู่)`)) {
     const r = row(n); for (let d = 0; d < DAYS(); d++) { if (shiftOf(r.r0[d]) && !isLocked(id, 0, d)) r.r0[d] = '0'; if (shiftOf(r.r1[d]) && !isLocked(id, 1, d)) r.r1[d] = '0'; }
   }
-  setNurse(id, { reserve: on }); render(); renderDrawer();
+  const p = { [key]: on };
+  if (on) { p.noOT = false; if (key === 'reserve') p.resAuto = false; if (key === 'resAuto') p.reserve = false; }
+  setNurse(id, p); render(); renderDrawer();
 }
 
 function openDiagnose() {
@@ -980,9 +1009,10 @@ function openDiagnose() {
   const sugg = [];
   if (cap.capacity < cap.demand) sugg.push(`<b>กำลังคนไม่พอตามกฎปัจจุบัน:</b> ต้องการ ${cap.demand} เวร แต่พยาบาล ${cap.haveNurses} คนทำได้สูงสุดราว ${cap.capacity} เวร (คนละไม่เกิน ~${cap.maxPerNurse} เวร/เดือน) → ควรมีประมาณ <b>${cap.needNurses} คน</b> หรือลดจำนวนคนต่อกะ / ผ่อนกฎ`);
   else sugg.push(`กำลังคนรวมพอในภาพรวม (ต้องการ ${cap.demand} · ทำได้สูงสุดราว ${cap.capacity} เวร) ปัญหาอยู่ที่การกระจายบางวันบางกะ`);
+  if (canGoFull()) sugg.unshift('<b>ดันเวรเช้าขึ้นเป็น OT ได้อีก</b> โดยให้ทุกระดับควง ช+บ และ ช+ด → <button class="btn gold mini" onclick="goFull()">🎯 ขอคนครบ (ไม่จำกัด OT)</button>');
   const resv = DB.nurses.filter(isReserve), canFill = sh.reduce((a, x) => a + Math.min(x.short, reserveFor(x.day - 1, x.shift).length), 0);
   if (resv.length) sugg.push(canFill ? `มีเวรเสริม ${resv.length} คน ช่วยเติมได้ → <button class="btn gold mini" onclick="fillReserve()">🙋 เติมเวรเสริมให้ช่องที่ขาด</button> <span class="hint">หรือเลือกคนเองในตารางด้านล่าง</span>` : `มีเวรเสริม ${resv.length} คน แต่ไม่ว่างในวัน/กะที่ขาด`);
-  else sugg.push('ถ้ามีคนส่งชื่อมารับเวรเสริม เพิ่มชื่อแล้วติ๊ก <b>🙋 เวรเสริม</b> ใน ⚙️ รายชื่อพยาบาล แล้วกดเติมช่องที่ขาดได้จากหน้านี้');
+  else sugg.push('ถ้ามีคนมาช่วย เพิ่มชื่อใน ⚙️ รายชื่อพยาบาล แล้วติ๊ก <b>🙋 เวรเสริม (จัดเวรที่ขาด)</b> หรือ <b>💰 OT</b> แล้วกดจัดต่อ AI จะลงให้เอง');
   if (tally.double && !DB.rules.doublePN && DB.nurses.some(n => !isHead(n) && !DOUBLE_OK.includes(n.pos))) sugg.push(`PN/NA ควงเวรไม่ได้ → <button class="btn mini" onclick="applyFix('doublePN')">อนุญาตให้ PN/NA ควงเวร (เช่น ช+บ)</button> <span class="hint">(ตรวจระเบียบหน่วยงานก่อน)</span>`);
   if (okCount) sugg.push(`ยังมีคนที่ว่างและรับได้ ${okCount} ตำแหน่ง → <button class="btn gold mini" onclick="closeDlg();regen()">🤖 ให้ AI ค้นหาต่อ</button>`);
   if (tally.streak) sugg.push(`ติดกฎ "ทำงานติดกันสูงสุด ${DB.rules.maxConsec} เวร" มากที่สุด → <button class="btn mini" onclick="applyFix('streak')">ปรับเป็น ${(+DB.rules.maxConsec || 7) + 1} เวร แล้วจัดใหม่</button> <span class="hint">(ตรวจระเบียบหน่วยงานก่อน)</span>`);
@@ -1141,7 +1171,10 @@ function renderDrawer() {
 
   <div class="sec"><h4>👩‍⚕️ รายชื่อพยาบาล · ระดับ</h4>
     <p class="hint" style="margin-bottom:6px">แก้ชื่อ/ระดับได้ทันที · เป้าเว้นว่าง = ใช้เป้าของเดือน · หนต. ลงกะของ หนต. ทุกวันทำการ ไม่มี OT · PN/NA ไม่ควงเวร (เปิดได้ในกฎการจัดเวร)<br>
-      <b>🙋 เวรเสริม</b> = ส่งชื่อมารับเวรเพิ่ม AI ยังไม่จัดให้ คนจัดเติมเมื่อคนขาด (ใส่วันที่รับได้ด้วย 📝 คำขอ → ♥ ขอเวร)<br>
+      <b>🙋 เวรเสริม (ยังไม่ต้องจัด)</b> = ส่งชื่อมารับเวรเพิ่ม AI ยังไม่จัดให้ คนจัดเติมเมื่อคนขาด<br>
+      <b>🙋 เวรเสริม (จัดเวรที่ขาด)</b> = AI ใช้คนในหอก่อน แล้วลงคนนี้ให้เองเฉพาะช่องที่ยังขาด<br>
+      <b>💰 OT</b> = ดึงอัตรากำลังมาส่งเวร OT · ไม่มีวันทำการ ทุกเวรนับเป็น OT · AI เกลี่ย OT ให้ใกล้เคียงกับคนในหอ<br>
+      ทั้ง 3 แบบลงแถว OT เท่านั้น · ใส่วันที่รับได้ด้วย 📝 คำขอ → ♥ ขอเวร (ถ้าใส่ จะลงให้เฉพาะวันนั้น)<br>
       <b>กะที่ลงได้</b> = ล็อกให้บางคนลงกะเดียว (เช่น รอง หนต. · ป่วย · เตรียมคลอด) ทั้งวันทำการและ OT · ติ๊ก <b>ไม่มี OT</b> ถ้าไม่ให้รับ OT · ติ๊ก <b>ไม่ขึ้นวันหยุด</b> = ไม่ลงเวรทุกวันที่หัวคอลัมน์สีแดง (ทั้งวันทำการและ OT)</p>
     <table><tr><th>#</th><th>ชื่อ-สกุล</th><th>ระดับ</th><th>เป้า</th><th>กะที่ลงได้ · เงื่อนไข</th><th></th></tr>
     ${DB.nurses.map((n, i) => `<tr><td>${i + 1}</td>
@@ -1150,7 +1183,10 @@ function renderDrawer() {
       <td><input type="number" min="0" max="31" style="width:52px" placeholder="${monthTarget()}" value="${n.target ?? ''}" onchange="setNurse(${n.id},{target:this.value===''?null:+this.value});render()"></td>
       <td style="white-space:nowrap">${isHead(n) ? '<span class="hint">กะ หนต. · หยุดวันหยุด</span>' : `<select style="width:84px" onchange="setNurse(${n.id},{only:this.value});render()"><option value="">ทุกกะ</option>${DB.shifts.map(s => `<option value="${esc(s.c)}" ${onlyOf(n) === s.c ? 'selected' : ''}>เฉพาะ ${esc(s.c)}</option>`).join('')}</select>
         <label class="hint" style="display:flex;align-items:center;gap:4px;margin-top:4px;color:#fde68a"><input type="checkbox" ${n.reserve ? 'checked' : ''} onchange="setReserve(${n.id},this.checked)">🙋 เวรเสริม (ยังไม่ต้องจัด)</label>
-        <label class="hint" style="display:flex;align-items:center;gap:4px;margin-top:2px"><input type="checkbox" ${n.noOT ? 'checked' : ''} onchange="setNurse(${n.id},{noOT:this.checked});render()">ไม่มี OT</label>
+        <label class="hint" style="display:flex;align-items:center;gap:4px;margin-top:2px;color:#fde68a"><input type="checkbox" ${n.resAuto ? 'checked' : ''} onchange="setReserve(${n.id},this.checked,'resAuto')">🙋 เวรเสริม (จัดเวรที่ขาด)</label>
+        <label class="hint" style="display:flex;align-items:center;gap:4px;margin-top:2px;color:#fda4af"><input type="checkbox" ${n.otOnly ? 'checked' : ''} onchange="setReserve(${n.id},this.checked,'otOnly')">💰 OT (มาส่งเวร OT)</label>
+        ${isAiRes(n) && !DB.rules.otEnabled ? '<div class="hint" style="color:var(--red);white-space:normal;max-width:150px">⚠️ ปิด OT อยู่ในกฎการจัดเวร AI จะไม่จัดคนนี้</div>' : ''}
+        <label class="hint" style="display:flex;align-items:center;gap:4px;margin-top:2px"><input type="checkbox" ${n.noOT ? 'checked' : ''} onchange="setNurse(${n.id},this.checked?{noOT:true,reserve:false,resAuto:false,otOnly:false}:{noOT:false});render();renderDrawer()">ไม่มี OT</label>
         <label class="hint" style="display:flex;align-items:center;gap:4px;margin-top:2px"><input type="checkbox" ${n.noHol ? 'checked' : ''} onchange="setNurse(${n.id},{noHol:this.checked});render();renderDrawer()">ไม่ขึ้นวันหยุด</label>
         ${noHolOf(n) && nurseTarget(n) > workDaysInMonth() ? `<div class="hint" style="color:var(--red);white-space:normal;max-width:130px">⚠️ เป้า ${nurseTarget(n)} มากกว่าวันทำการเดือนนี้ (${workDaysInMonth()} วัน) จะจัดไม่ได้ ลดเป้าคนนี้ก่อน</div>` : ''}`}</td>
       <td style="white-space:nowrap"><button class="btn ghost mini" onclick="moveNurse(${n.id},-1)">▲</button><button class="btn ghost mini" onclick="moveNurse(${n.id},1)">▼</button><button class="btn danger mini" onclick="removeNurse(${n.id})">ลบ</button></td></tr>`).join('')}
@@ -1214,6 +1250,7 @@ function renderDrawer() {
     <div class="rule"><span>ห้ามเวรดึก/กลางคืน ต่อเวรเช้าวันถัดไป</span><label class="tog"><input type="checkbox" ${R.noNightToMorning ? 'checked' : ''} onchange="setRule('noNightToMorning',this.checked)"></label></div>
     <div class="rule"><span>PN/NA ควงเวรได้ด้วย (ต้องเปิด "อนุญาตควงเวร")</span><label class="tog"><input type="checkbox" ${R.doublePN ? 'checked' : ''} onchange="setRule('doublePN',this.checked)"></label></div>
     <div class="rule"><span>อนุญาตควงเวรในวันเดียว (เช่น ช+บ) · เฉพาะ L1–L5</span><label class="tog"><input type="checkbox" ${R.allowDouble ? 'checked' : ''} onchange="setRule('allowDouble',this.checked)"></label></div>
+    <div class="rule"><span>ควง เช้า+ดึก ในวันเดียวได้ (ช 08–16 แล้วขึ้น ด 24:00 · พัก 8 ชม.) · ต้องเปิด "อนุญาตควงเวร"</span><label class="tog"><input type="checkbox" ${R.doubleMN ? 'checked' : ''} onchange="setRule('doubleMN',this.checked)"></label></div>
     <div class="rule"><span>ห้ามควงเวร 2 วันติดกัน</span><label class="tog"><input type="checkbox" ${R.noDoubleTwoDays ? 'checked' : ''} onchange="setRule('noDoubleTwoDays',this.checked)"></label></div>
     <div class="rule"><span>ทำงานติดกันสูงสุด แล้วต้องหยุด 1 วัน (นับเป็นเวร · วันควง = 2 เวร · 0 = ไม่จำกัด)</span><input type="number" min="0" value="${R.maxConsec}" onchange="setRule('maxConsec',+this.value)"> เวร</div>
     <div class="rule"><span>🌙 ดึกติดกันสูงสุด (นับรวม OT · ต่อจากเดือนก่อน · 0 = ไม่จำกัด)</span><input type="number" min="0" value="${maxNightRun()}" onchange="setRule('maxNightRun',+this.value)"> เวร</div>
@@ -1398,7 +1435,7 @@ function exportExcel() {
     ...DB.shifts.map(s => [s.c, s.n, s.t, s.min, s.tgt, s.minSenior || 0, +s.norm || 0, +s.ot || 0, minHolOf(s) ?? '', tgtHolOf(s) ?? '']), [],
     ['ประเภทลา', 'ชื่อ', 'บาท/วัน'], ...DB.leaves.map(l => [l.c, l.n, +l.pay || 0]), [],
     ['กฎ', 'ค่า'],
-    ['ห้ามดึกต่อเช้า', R.noNightToMorning ? 'ใช่' : 'ไม่'], ['อนุญาตควงเวร (L1–L5)', R.allowDouble ? 'ใช่' : 'ไม่'], ['PN/NA ควงเวรได้', R.doublePN ? 'ใช่' : 'ไม่'],
+    ['ห้ามดึกต่อเช้า', R.noNightToMorning ? 'ใช่' : 'ไม่'], ['อนุญาตควงเวร (L1–L5)', R.allowDouble ? 'ใช่' : 'ไม่'], ['PN/NA ควงเวรได้', R.doublePN ? 'ใช่' : 'ไม่'], ['ควงเช้า+ดึกได้', R.doubleMN ? 'ใช่' : 'ไม่'],
     ['ห้ามควง 2 วันติด', R.noDoubleTwoDays ? 'ใช่' : 'ไม่'], ['ทำงานติดกันสูงสุด (เวร, วันควง = 2)', R.maxConsec || 'ไม่จำกัด'],
     ['ดึกติดกันสูงสุด (รวม OT)', maxNightRun() || 'ไม่จำกัด'], ['กระจายเวร ช/บ/ด', R.spread !== false ? 'ใช่' : 'ไม่'], ['ใช้เวรเช้าเป็น OT ก่อน', R.otMorningFirst !== false ? 'ใช่' : 'ไม่'], ['หยุดหลังดึก 2 เวร', R.restAfterNights ? 'ใช่' : 'ไม่'], ['พักขั้นต่ำ (ชม.)', R.minRest || 'ปิด'], ['เปิด OT', R.otEnabled ? 'ใช่' : 'ไม่'],
     ['ระดับอาวุโสตั้งแต่', DB.seniorLevel], [], ['', credit]];
@@ -1420,7 +1457,7 @@ function toast(msg, kind, ms) {
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (document.getElementById('dlg')) closeDlg(); else if (document.getElementById('reqMenu')) document.getElementById('reqMenu').remove(); else if (drawerOpen()) closeDrawer(); else if (editingId) cancelInline(); } });
 
 /* ══════════════ เวอร์ชัน · แจ้งปัญหา · เตือนสำรองข้อมูล ══════════════ */
-const APP_VERSION = '3.0', APP_DATE = '25 ธ.ค. 2569';
+const APP_VERSION = '3.1', APP_DATE = '25 ธ.ค. 2569';
 const CONF = () => (window.HNSS_CONFIG || {});
 function feedbackInfo() {
   const n = DB.nurses.length, prof = DB.profile === 'gov' ? 'รัฐ 8 ชม.' : DB.profile === 'priv' ? 'เอกชน 12 ชม.' : 'กำหนดเอง';

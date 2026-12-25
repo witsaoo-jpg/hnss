@@ -70,7 +70,7 @@
   // request: ค่าปรับต่อคำขอที่ทำตามไม่ได้ (น้อยกว่าคนขาดเวร แต่มากกว่าค่า OT)
   // pattern: ค่าปรับต่อช่องที่ไม่ตรงชุดเวร (เช่น ด-ด-บ-บ)
   // cluster: ค่าปรับต่อวันที่กะเดียวกันติดกันเกิน 2 วัน · spread: ค่าปรับเมื่อกะใดกองอยู่ช่วงเดียวของเดือน · fairShift: จำนวนแต่ละกะต่างกันระหว่างคน
-  const W = { hard: 10000, deficit: 5000, request: 3000, pattern: 500, otEach: 400, excess: 60, fairNight: 120, fairOT: 60, cluster: 150, spread: 40, fairShift: 150, fairPaid: 600, fairPaidShift: 200, learn: 200, otLate: 1200 };
+  const W = { hard: 10000, deficit: 5000, request: 3000, pattern: 500, otEach: 400, excess: 60, fairNight: 120, fairOT: 60, cluster: 150, spread: 40, fairShift: 150, fairPaid: 600, fairPaidShift: 200, learn: 200, otLate: 1200, extraUse: 2500 };   // extraUse: ใช้เวรเสริมเฉพาะเมื่อคนในหอเติมไม่ได้
 
   /* ความหมายของหมวดกฎแข็ง (ใช้อธิบายเหตุผลให้ผู้ใช้) */
   const RULE_TH = {
@@ -145,7 +145,7 @@
         if (nur.noOT || (nur.only && a !== nur.only)) H('only');
         if (!cfg.rules.otEnabled) H('otOff');
         otBaht += P.shiftMap[a].ot; ot++;
-        if (cfg.otFirst && a !== cfg.otFirst && !nur.only && !nur.extra) otLate++;   // OT ที่ไม่ใช่เวรเช้า (ใช้เมื่อเวรเช้าไม่พอเท่านั้น)
+        if (cfg.otFirst && a !== cfg.otFirst && !nur.only && (!nur.extra || nur.otStaff)) otLate++;   // OT ที่ไม่ใช่เวรเช้า (ใช้เมื่อเวรเช้าไม่พอเท่านั้น)
       }
       if (isShift(P, b)) {                       // แถวล่าง = วันทำการ
         arr.push(b);
@@ -261,7 +261,7 @@
     P.shiftCodes.forEach(c => { sh[c] = []; paidSh[c] = []; });
     NU.forEach((o, i) => {
       otLate += o.otLate || 0; hard += o.hard; otBaht += o.otBaht; learn += o.learn || 0; reqMiss += o.reqMiss; patMiss += o.patMiss; cluster += o.cluster; spread += o.spread;
-      if (cfg.nurses[i].extra) exCnt.push(o.ot); else if (!cfg.nurses[i].reserve) otCnt.push(o.ot);
+      if (cfg.nurses[i].extra && !cfg.nurses[i].otStaff) exCnt.push(o.ot); else if (!cfg.nurses[i].reserve) otCnt.push(o.ot);
       if (!fixedN(cfg.nurses[i])) {
         nightCnt.push(o.night); paidCnt.push(o.paid);
         P.shiftCodes.forEach(c => { sh[c].push(o.sh[c]); paidSh[c].push(o.paidBy[c] || 0); });
@@ -285,7 +285,7 @@
     if (X.doSpread) for (const c of P.shiftCodes) fair += varOf(sh[c]) * W.fairShift;
     fair += cluster * W.cluster + spread * W.spread + learn * W.learn;
     const otTotal = otCnt.reduce((a, b) => a + b, 0) + exCnt.reduce((a, b) => a + b, 0);
-    const total = hard * (X.hardK || 1) + deficit * W.deficit + otBaht + otTotal * W.otEach + excess * W.excess + fair + reqMiss * W.request + patMiss * (cfg.patternWeight || W.pattern) + otLate * (X.otW != null ? X.otW : W.otLate);
+    const total = hard * (X.hardK || 1) + deficit * W.deficit + otBaht + otTotal * W.otEach + exCnt.reduce((a, b) => a + b, 0) * W.extraUse + excess * W.excess + fair + reqMiss * W.request + patMiss * (cfg.patternWeight || W.pattern) + otLate * (X.otW != null ? X.otW : W.otLate);
     return { total, hard, deficit, excess, otBaht, fair, reqMiss, patMiss, cluster, otLate, by };
   }
 
@@ -769,6 +769,22 @@
     return S;
   }
 
+  // ---------- คืนเวรเสริมที่ไม่จำเป็น: ถอนทีละเวร แล้วให้คนในหอรับแทนถ้าทำได้โดยไม่ผิดกฎและคนยังครบเท่าเดิม ----------
+  function relieveExtra(P, cfg, S, N, D, rng) {
+    const ex = cfg.nurses.map((n, i) => n.extra && !n.otStaff ? i : -1).filter(i => i >= 0); if (!ex.length) return S;
+    const locks = cfg.locks || {}, blocked = Object.assign({}, cfg, { nurses: cfg.nurses.map((n, i) => ex.includes(i) ? Object.assign({}, n, { noOT: true }) : n) });
+    let ev = evaluate(P, cfg, S, N, D); const end = Date.now() + 1500;
+    for (const i of ex) for (let d = 0; d < D; d++) {
+      if (Date.now() > end) return S;
+      if (!isShift(P, S.r0[i][d]) || Object.prototype.hasOwnProperty.call(locks, `${i}|0|${d}`)) continue;
+      const T = clone(S); T.r0[i][d] = ZERO;
+      let e2 = evaluate(P, cfg, T, N, D);
+      if (e2.deficit > ev.deficit) { repair(P, blocked, T, N, D, rng); e2 = evaluate(P, cfg, T, N, D); }
+      if (e2.hard <= ev.hard && e2.deficit <= ev.deficit && e2.total < ev.total) { S = T; ev = e2; }
+    }
+    return S;
+  }
+
   // ---------- จัดแถวขั้นสุดท้าย: ดึงเวรเช้าขึ้นเป็น OT ก่อน แล้วเอาบ่าย/ดึกลงแถววันทำการ (คนต่อกะและลำดับเวรจริงไม่เปลี่ยน) ----------
   function relabelOT(P, cfg, S, N, D) {
     const F = cfg.otFirst; if (!F) return S;
@@ -900,6 +916,7 @@
       }
       if (opts.repair !== false) {                       // เก็บตกช่องที่ยังขาดด้วย OT
         repair(P, cfg, res.best.S, N, D, rng);
+        res.best.S = relieveExtra(P, cfg, res.best.S, N, D, rng);
         relabelOT(P, cfg, res.best.S, N, D);
         res.best.ev = evaluate(P, cfg, res.best.S, N, D); res.best.cost = res.best.ev.total;
       }
@@ -1061,7 +1078,7 @@
     // ความจุโดยประมาณ
     let demand = 0;
     for (let d = 0; d < D; d++) for (const sc of cfg.shifts) demand += (P.dayInfo[d].hol && sc.minHoliday != null) ? sc.minHoliday : sc.min;
-    const heads = cfg.nurses.filter(n => n.head), regs = cfg.nurses.filter(n => !n.head && !n.reserve && !n.extra);
+    const heads = cfg.nurses.filter(n => n.head), regs = cfg.nurses.filter(n => !n.head && !n.reserve);
     const resCnt = cfg.nurses.filter(n => n.reserve).reduce((a, n) => { const i = cfg.nurses.indexOf(n); for (let d = 0; d < D; d++) { if (isShift(P, S.r0[i][d])) a++; if (isShift(P, S.r1[i][d])) a++; } return a; }, 0);
     const maxDbl = maxShiftsFor(cfg, P, D, true), maxSgl = maxShiftsFor(cfg, P, D, false);
     const cap = n => { const m = maxShiftsFor(cfg, P, D, !n.noDouble, cfg.nurses.indexOf(n)); return cfg.rules.otEnabled && !n.noOT ? m : Math.min(n.target || 0, m); };
