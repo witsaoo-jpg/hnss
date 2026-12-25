@@ -158,7 +158,7 @@ function buildRosterSheet(wb) {
     Object.assign(c3, { value: `${s.n}`, font: font({ size: 12, bold: true }), alignment: center, fill: XL.fill(X.color ? XL.tint(s.col, 0.72) : 'FFF2F2F2') }); box(c3);
     for (let d = 0; d < D; d++) {
       const col = C0 + d, L = XL.col(col), v = dayCount(d, s.c);
-      const short = v < minOn(s, d), senBad = s.minSenior > 0 && seniorCount(d, s.c) < s.minSenior;
+      const short = v < minOn(s, d), senBad = minSenOf(s) > 0 && seniorCount(d, s.c) < minSenOf(s);
       const cell = ws.getCell(rr, col);
       cell.value = { formula: `COUNTIF(${L}${R0}:${L}${RE},"${s.c}")`, result: v };
       cell.font = font({ size: 12, bold: true, color: { argb: short || senBad ? 'FFC00000' : 'FF00602B' } });
