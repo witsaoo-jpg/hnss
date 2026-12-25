@@ -272,7 +272,7 @@ async function exportToForm() {
       const r = n ? row(n) : null, head = n && isHead(n);
       for (let d = 0; d < NDAY; d++) {
         const c = C0 + d, inMonth = d < D, hol = inMonth && isHol(d + 1);
-        const mv = r && inMonth ? ftOutCode(r.r1[d]) : '', ov = r && inMonth && !head ? ftOutCode(r.r0[d]) : '';
+        const mv = r && inMonth ? (offMark(n, d) || ftOutCode(r.r1[d])) : '', ov = r && inMonth && !head ? ftOutCode(r.r0[d]) : '';
         if (rpn === 1) {
           // ไม่มีแถว OT → รวมเป็นช่องเดียว เรียงตามลำดับกะ (เช่น ช/บ, ปช/ด) ให้ตรงกับสูตร COUNTIF ทั่วไป
           let combo = mv || ov || '';

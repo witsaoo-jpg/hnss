@@ -111,9 +111,9 @@ function buildRosterSheet(wb) {
     for (let d = 0; d < D; d++) {
       const hol = isHol(d + 1), col = C0 + d;
       const cm = ws.getCell(rm, col), co = ws.getCell(ro, col);
-      const vm = r.r1[d] !== '0' ? r.r1[d] : '', vo = (!headN && r.r0[d] !== '0') ? r.r0[d] : '';
+      const off = offMark(n, d), vm = r.r1[d] !== '0' ? r.r1[d] : off, vo = (!headN && r.r0[d] !== '0') ? r.r0[d] : '';
       cm.value = vm; co.value = vo;
-      cm.font = font({ bold: true }); co.font = font({ bold: true, color: { argb: 'FFC00000' } });
+      cm.font = off ? font({ size: 11, color: { argb: 'FF7F7F7F' } }) : font({ bold: true }); co.font = font({ bold: true, color: { argb: 'FFC00000' } });
       cm.alignment = co.alignment = center;
       const fm = vm ? shiftFill(vm) : null, fo = vo ? shiftFill(vo) : null;
       cm.fill = XL.fill(fm || (hol ? HOLC : 'FFFFFFFF'));
@@ -205,7 +205,7 @@ function buildRosterSheet(wb) {
   ws.mergeCells(rr, 1, rr, LAST);
   const legend = 'สัญลักษณ์:  ' + DB.shifts.map(s => `${s.c} = ${s.n} ${s.t}`).join('   ·   ')
     + '   ·   ' + DB.leaves.map(l => `${l.c} = ${l.n}`).join('   ·   ')
-    + '   ·   แถวบน (สีแดง) = OT   ·   แถวล่าง = เวรทำการ   ·   แถบสีชมพู = วันหยุด';
+    + '   ·   แถวบน (สีแดง) = OT   ·   แถวล่าง = เวรทำการ   ·   แถบสีชมพู = วันหยุด' + (offText() ? `   ·   ${offText()} = ขอหยุด` : '');
   Object.assign(ws.getCell(rr, 1), { value: legend, font: font({ size: 12, color: { argb: 'FF404040' } }), alignment: { vertical: 'middle', horizontal: 'left', wrapText: true } });
   ws.getRow(rr).height = 22;
 

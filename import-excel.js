@@ -32,6 +32,7 @@ function impCode(tok, unknown) {
   const t = impClean(tok);
   if (!t) return '0';
   if (shiftOf(t) || leaveOf(t)) return t;
+  if (offText() && t.toLowerCase() === offText().toLowerCase()) return '0';     // วันขอหยุดที่โปรแกรมส่งออกไว้
   const low = t.toLowerCase();
   if (has(IMP_SYNONYM, low)) { const c = IMP_SYNONYM[low]; return (c === '0' || shiftOf(c) || leaveOf(c)) ? c : (unknown.add(t), '0'); }
   if (has(IMP_SYNONYM, t)) { const c = IMP_SYNONYM[t]; return (c === '0' || shiftOf(c) || leaveOf(c)) ? c : (unknown.add(t), '0'); }

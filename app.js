@@ -447,6 +447,25 @@ function toggleReqLock(id, d) {
   }
   render();
 }
+// คำที่แสดงในวันขอหยุดที่ได้หยุดจริง (ค่าตั้งต้น off) · ไม่นับเป็นวันทำการ · เว้นว่าง = ไม่แสดง
+const offText = () => {
+  const v = DB.excel && DB.excel.offText, t = v == null ? 'off' : String(v).trim(), low = t.toLowerCase();
+  // ซ้ำกับรหัสกะ/ลา → สูตร COUNTIF ใน Excel จะนับผิด จึงใช้คำว่า "หยุด" แทน
+  return t && [...DB.shifts, ...DB.leaves].some(x => String(x.c).trim().toLowerCase() === low) ? 'หยุด' : t;
+};
+const isOffLeave = l => /^off$/i.test(String(l.c).trim()) || /ขอหยุด/.test(l.n);
+/* ย้าย "off/ขอหยุด" ที่เคยเพิ่มไว้ในรายการลา → เป็นคำขอหยุด (ไม่นับเป็นวันทำการ) ทุกเดือน */
+function moveOffLeave() {
+  const cs = DB.leaves.filter(isOffLeave).map(l => l.c); if (!cs.length) return;
+  let k = 0;
+  Object.values(DB.months || {}).forEach(mo => { if (!mo || !mo.sched) return;
+    Object.entries(mo.sched).forEach(([id, r]) => { r.r1.forEach((c, d) => { if (!cs.includes(c)) return;
+      r.r1[d] = '0'; (mo.req = mo.req || {})[id + '|' + d] = 'OFF'; k++; }); }); });
+  DB.leaves = DB.leaves.filter(l => !cs.includes(l.c));
+  save(); render(); renderDrawer();
+  toast(`✅ ย้าย "${cs.join(', ')}" ไปเป็นคำขอหยุดแล้ว${k ? ` ${k} วัน` : ''} · ไม่นับเป็นวันทำการ`, 'ok', 6000);
+}
+const offMark = (n, d) => { const r = row(n); return reqOf(n.id, d) === 'OFF' && r.r1[d] === '0' && (isHead(n) || r.r0[d] === '0') ? offText() : ''; };
 function reqMet(n, d, q) {
   if (isReserve(n) && q.startsWith('W:')) return true;      // เวรเสริม: ♥ = วันที่ส่งชื่อมาว่ารับได้
   const r = row(n), a = r.r0[d], b = r.r1[d];
@@ -618,6 +637,8 @@ function cellHTML(n, r, d, c) {
   const ev = `onclick="cellClick(${n.id},${r},${d},event)" oncontextmenu="return toggleLockCell(${n.id},${r},${d})"`;
   const q = r === 1 ? reqOf(n.id, d) : '';
   const rq = q ? (() => { const L = reqLabel(q), ok = reqMet(n, d, q); const kl = isReqLocked(n.id, d); return `<i class="rq ${ok ? 'ok' : 'no'} ${kl ? 'rlk' : ''}" title="${esc(L.text)}${kl ? ' · ล็อกแล้ว' : ''} · ${ok ? 'ทำตามได้' : 'ยังทำตามไม่ได้'}">${kl ? '🔒' : ''}${esc(L.icon)}</i>`; })() : '';
+  const om = r === 1 && !s && !l ? offMark(n, d) : '';
+  if (om) return `<td class="${hol}"><span class="cell off ${isReqLocked(n.id, d) || lk ? 'lk' : ''}" title="ขอหยุด · ได้หยุดแล้ว${isReqLocked(n.id, d) ? ' · ล็อกแล้ว' : ''}" ${ev}>${isReqLocked(n.id, d) || lk ? '🔒' : ''}${esc(om)}</span></td>`;
   if (!s && !l) return `<td class="${hol} ${q ? 'hasrq' : ''}">${rq}<span class="cell z ${lk ? 'lk' : ''}" ${ev}>${lk ? '🔒' : '0'}</span></td>`;
   const col = (s || l).col;
   return `<td class="${hol} ${q ? 'hasrq' : ''}">${rq}<span class="cell ${lk ? 'lk' : ''}" style="color:${col};background:${col}22;border-color:${col}55;box-shadow:0 0 6px ${col}33" ${ev}>${lk ? '🔒' : ''}${esc(c)}</span></td>`;
@@ -1168,6 +1189,8 @@ function renderDrawer() {
   </div>
 
   <div class="sec"><h4>🏖️ การลา (นับเป็นวันทำการ)</h4>
+    <div class="row"><label>คำที่แสดงในวันขอหยุด</label><input type="text" value="${esc(offText())}" style="width:70px" placeholder="ไม่แสดง" onchange="(DB.excel=DB.excel||{}).offText=this.value.trim();save();render()"> <span class="hint">มาจาก 📝 คำขอ → 🏖 ขอหยุด · ขึ้นทั้งในตารางและ Excel · <b>ไม่นับเป็นวันทำการ</b></span></div>
+    ${DB.leaves.some(isOffLeave) ? '<div class="hint" style="color:var(--red);margin-bottom:6px">⚠️ มี "ขอหยุด/off" อยู่ในรายการลา ซึ่งนับเป็นวันทำการ ทำให้คนที่ขอหยุดได้เวรจริงน้อยลง · <button class="btn" onclick="moveOffLeave()">ย้ายไปเป็นคำขอหยุดให้เลย</button></div>' : ''}
     <table><tr><th>รหัส</th><th>ชื่อ</th><th>บาท/วัน</th><th></th></tr>
     ${DB.leaves.map((l, k) => `<tr>
       <td><input type="text" value="${esc(l.c)}" style="width:44px" onchange="setLeave(${k},'c',this.value)"></td>
@@ -1305,7 +1328,7 @@ function exportExcel() {
   DB.nurses.forEach((n, i) => {
     const r = row(n), p = payOf(n), head = isHead(n);
     const rOT = [i + 1, n.name, n.pos, 'OT', ...r.r0.map(v => head ? '' : (v === '0' ? '' : v))];
-    const rMain = ['', '', '', 'หลัก', ...r.r1.map(v => v === '0' ? '' : v)];
+    const rMain = ['', '', '', 'หลัก', ...r.r1.map((v, d) => v === '0' ? offMark(n, d) : v)];
     rOT.push(p.work, nurseTarget(n), ...DB.shifts.map(s => p.byShift[s.c].main), p.leaveCnt, p.paidCnt, p.mainPay,
              ...DB.shifts.map(s => head ? 0 : p.byShift[s.c].ot), head ? 0 : p.otCnt, head ? 0 : p.otPay, p.leavePay, p.total);
     const rr = aoa.length;
@@ -1397,7 +1420,7 @@ function toast(msg, kind, ms) {
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (document.getElementById('dlg')) closeDlg(); else if (document.getElementById('reqMenu')) document.getElementById('reqMenu').remove(); else if (drawerOpen()) closeDrawer(); else if (editingId) cancelInline(); } });
 
 /* ══════════════ เวอร์ชัน · แจ้งปัญหา · เตือนสำรองข้อมูล ══════════════ */
-const APP_VERSION = '2.9', APP_DATE = '25 ธ.ค. 2569';
+const APP_VERSION = '3.0', APP_DATE = '25 ธ.ค. 2569';
 const CONF = () => (window.HNSS_CONFIG || {});
 function feedbackInfo() {
   const n = DB.nurses.length, prof = DB.profile === 'gov' ? 'รัฐ 8 ชม.' : DB.profile === 'priv' ? 'เอกชน 12 ชม.' : 'กำหนดเอง';
